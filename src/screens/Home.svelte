@@ -14,7 +14,9 @@
   import { createRoom, ApiError, getFeatured, getList, getRoom, listName } from '../lib/api.ts'
   import { unlock } from '../lib/audio.ts'
   import Backdrop from '../lib/Backdrop.svelte'
+  import { paintBlurred } from '../lib/blur.ts'
   import { desktop } from '../lib/device.svelte.ts'
+  import { formatList } from '../lib/format.ts'
   import Icon from '../lib/Icon.svelte'
   import ListTile from '../lib/ListTile.svelte'
   import ModePicker from '../lib/ModePicker.svelte'
@@ -53,12 +55,32 @@
     return [...new Set([0, 1, 2, 3].flatMap((i) => from.map((l) => l.covers[i]).filter((c): c is string => !!c)))].slice(0, 12)
   })
   let turn = $state(0)
+  let heroVisible = true
   const cover = $derived(covers.length ? covers[turn % covers.length]! : null)
+
+  const blurHero = (url: string) => (canvas: HTMLCanvasElement) =>
+    paintBlurred(canvas, url, { size: 64, blur: 6, fallbackSize: 10 })
+
+  const watchHero = (el: HTMLElement) => {
+    const io = new IntersectionObserver(
+      (entries) => {
+        heroVisible = entries.some((e) => e.isIntersecting)
+      },
+      { threshold: 0.05 },
+    )
+    io.observe(el)
+    return () => {
+      io.disconnect()
+      heroVisible = true
+    }
+  }
 
   onMount(() => {
     loadFeatured()
     void findRoom()
-    const timer = setInterval(() => turn++, 6000)
+    const timer = setInterval(() => {
+      if (!document.hidden && heroVisible) turn++
+    }, 6000)
     return () => clearInterval(timer)
   })
 
@@ -180,9 +202,21 @@
 <Backdrop {cover} />
 
 {#snippet art()}
-  <div class="covers" aria-hidden="true">
+  <div class="covers" aria-hidden="true" {@attach watchHero}>
       {#key cover}
-        {#if cover}<img src={coverUrl(cover, 1000)} alt="" />{/if}
+        {#if cover}
+          <div class="cover-frame">
+            <img
+              src={coverUrl(cover, 500)}
+              srcset={`${coverUrl(cover, 500)} 500w, ${coverUrl(cover, 1000)} 1000w`}
+              sizes="(min-width: 1024px) 400px, 100vw"
+              decoding="async"
+              fetchpriority="high"
+              alt=""
+            />
+            <canvas class="cover-blur" width="64" height="64" {@attach blurHero(coverUrl(cover, 120))}></canvas>
+          </div>
+        {/if}
       {/key}
     </div>
 {/snippet}
@@ -199,7 +233,7 @@
       <p>
         {#if open.solo}<b>Sua partida parou no meio.</b>
         {:else}<b>A sala {open.code} continua aberta.</b>
-          {open.players.length ? `${new Intl.ListFormat('pt-BR').format(open.players)} ${open.players.length > 1 ? 'estão' : 'está'} lá.` : 'As playlists estão guardadas.'}{/if}
+          {open.players.length ? `${formatList(open.players)} ${open.players.length > 1 ? 'estão' : 'está'} lá.` : 'As playlists estão guardadas.'}{/if}
       </p>
       <button class="btn main" onclick={comeBack}>{open.solo ? 'Continuar' : 'Voltar pra sala'}</button>
       <button
@@ -354,12 +388,23 @@
     overflow: hidden;
     mask-image: linear-gradient(#000 45%, transparent);
   }
-  .covers img {
+  .cover-frame {
     position: absolute;
+    inset: 0;
+    will-change: transform, opacity;
+    animation: focus-frame 6.4s var(--ease) both;
+  }
+  .cover-frame img,
+  .cover-blur {
+    position: absolute;
+    inset: 0;
     width: 100%;
     height: 100%;
     object-fit: cover;
-    animation: focus 6.4s var(--ease) both;
+  }
+  .cover-blur {
+    will-change: opacity;
+    animation: focus-veil 6.4s var(--ease) both;
   }
   .covers::after {
     content: '';
@@ -367,9 +412,8 @@
     inset: 0;
     background: linear-gradient(transparent 20%, rgb(16 14 20 / 0.62) 78%);
   }
-  @keyframes focus {
+  @keyframes focus-frame {
     from {
-      filter: blur(38px);
       transform: scale(1.16);
       opacity: 0;
     }
@@ -378,9 +422,18 @@
     }
     60%,
     to {
-      filter: none;
       transform: none;
       opacity: 1;
+    }
+  }
+  @keyframes focus-veil {
+    from,
+    10% {
+      opacity: 1;
+    }
+    60%,
+    to {
+      opacity: 0;
     }
   }
   h1 {
@@ -475,8 +528,8 @@
     bottom: 0;
     z-index: 2;
     padding: 14px var(--pad) max(16px, env(safe-area-inset-bottom));
-    background: rgb(16 14 20 / 0.86);
-    backdrop-filter: blur(20px) saturate(1.4);
+    background: rgb(16 14 20 / 0.88);
+    backdrop-filter: blur(10px) saturate(1.4);
   }
   .sum {
     margin-bottom: 10px;
@@ -501,13 +554,6 @@
   .go .btn {
     flex: 1;
     padding: 0 0.8em;
-  }
-  :global(.lite) .covers img {
-    animation: none;
-  }
-  :global(.lite) .dock {
-    background: rgb(16 14 20 / 0.97);
-    backdrop-filter: none;
   }
 
   /* Desktop: the library on the left, the game being set up always in sight on the right. */

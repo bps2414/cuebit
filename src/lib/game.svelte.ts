@@ -1,7 +1,6 @@
 import type { Twist } from '../../shared/modes.ts'
 import type { ChatMessage, ClientMsg, ServerMsg, Snapshot } from '../../shared/types.ts'
 import * as audio from './audio.ts'
-import { measure } from './device.svelte.ts'
 import { addHeard, loadHeard, playerId } from './store.ts'
 
 /** Mirrors a room: the server owns the rules, this keeps the snapshot, the clock and the music in step. */
@@ -11,7 +10,7 @@ export class Game {
   notice = $state('')
   /** Bumped on every wrong typed guess, so the field can react. */
   misses = $state(0)
-  /** Server time, refreshed ten times a second while a round is on screen; anything smoother is a CSS animation. */
+  /** Server time, refreshed on exact second boundaries during a round; smoother motion runs in CSS/WAAPI. */
   now = $state(Date.now())
   silent = $state(false)
   /** Why a solo game could not start; stays until one does. */
@@ -32,7 +31,7 @@ export class Game {
   private retries = 0
   private playing = ''
   private readied = ''
-  private frame = 0
+  private tickTimer = 0
   private noticeTimer = 0
   private peekTimer = 0
   private retryTimer = 0
@@ -49,12 +48,13 @@ export class Game {
     private name: string,
   ) {
     this.offAudio = audio.onAudioState(() => {
-      this.silent = !audio.isRunning()
-      if (audio.isRunning()) this.replay()
+      const running = audio.isRunning()
+      const wasSilent = this.silent
+      this.silent = !running
+      if (running && wasSilent && this.playing) this.replay()
     })
     this.silent = !audio.isRunning()
     this.connect()
-    this.loop()
     this.beat = window.setInterval(() => this.checkPulse(20_000), 12_000)
     this.pulse = window.setInterval(() => audio.revive() && this.replay(), 1500)
     document.addEventListener('visibilitychange', this.wake)
@@ -81,6 +81,7 @@ export class Game {
   private wake = () => {
     if (document.hidden || this.dead || this.status === 'closed') return
     audio.wake()
+    this.scheduleTick()
     this.retries = 0
     if (this.ws?.readyState !== WebSocket.OPEN) return this.reconnect()
     const asked = performance.now()
@@ -178,6 +179,7 @@ export class Game {
       if (trip < this.bestTrip) {
         this.bestTrip = trip
         this.offset = msg.s + trip / 2 - Date.now()
+        this.scheduleTick()
       }
       return
     }
@@ -235,10 +237,11 @@ export class Game {
     }
     if (s.next && this.hears(s) && before?.next?.preview !== s.next.preview) {
       const urls = [s.next.preview, s.next.preview2].filter((u) => u !== null)
-      // Decoding waits for the reveal to settle, so a weak phone does not do both at once.
+      // Prefetch compressed MP3 bytes only (~480 KB); PCM decoding waits for load so playback never stutters.
       clearTimeout(this.preloadTimer)
-      this.preloadTimer = window.setTimeout(() => urls.forEach((u) => void audio.preload(u)), 1200)
+      this.preloadTimer = window.setTimeout(() => urls.forEach((u) => void audio.prefetch(u)), 800)
     }
+    this.scheduleTick()
     this.syncMusic()
   }
 
@@ -300,24 +303,39 @@ export class Game {
     if (tries < 4) setTimeout(() => this.playing === key && !this.dead && void this.listen(key, urls, twist, start, elapsed, span, tries + 1), 900)
   }
 
-  private loop = () => {
-    this.frame = requestAnimationFrame(this.loop)
-    if (this.snap?.phase === 'play') measure(performance.now())
+  /** Schedules a single wake-up per second boundary during play; stays completely idle in all other phases. */
+  private scheduleTick() {
+    clearTimeout(this.tickTimer)
+    this.tickTimer = 0
+    if (this.dead) return
     const s = this.snap
-    if (!s?.round || (s.phase !== 'play' && s.phase !== 'reveal')) return
+    const r = s?.round
+    if (!s || !r || s.phase !== 'play') {
+      this.lastSecond = 0
+      return
+    }
     const now = Date.now() + this.offset
-    const left = Math.ceil((s.round.startAt - now) / 1000)
-    // The countdown and the start are exact; the rest only moves numbers on the screen.
-    if (Math.abs(now - this.now) < 100 && left === this.lastSecond) return
     this.now = now
-    if (left === this.lastSecond) return
-    this.lastSecond = left
-    if (s.phase === 'play' && left > 0 && left <= 3 && s.round.i === 0 && this.hears(s)) audio.sounds.tick()
+    const left = Math.ceil((r.startAt - now) / 1000)
+    if (left !== this.lastSecond) {
+      this.lastSecond = left
+      if (left > 0 && left <= 3 && r.i === 0 && this.hears(s)) audio.sounds.tick()
+    }
+    let nextAt = 0
+    if (now < r.startAt) {
+      nextAt = r.startAt - Math.max(0, left - 1) * 1000
+    } else if (now < r.endsAt) {
+      const sec = Math.ceil((r.endsAt - now) / 1000)
+      nextAt = r.endsAt - Math.max(0, sec - 1) * 1000
+    }
+    if (nextAt > now) {
+      this.tickTimer = window.setTimeout(() => this.scheduleTick(), Math.max(16, nextAt - now + 4))
+    }
   }
 
   leave() {
     this.dead = true
-    cancelAnimationFrame(this.frame)
+    clearTimeout(this.tickTimer)
     clearTimeout(this.retryTimer)
     clearTimeout(this.noticeTimer)
     clearTimeout(this.peekTimer)

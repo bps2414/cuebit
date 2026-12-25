@@ -4,17 +4,25 @@
   import { ApiError, getRoom } from '../lib/api.ts'
   import { unlock } from '../lib/audio.ts'
   import Backdrop from '../lib/Backdrop.svelte'
-  import Chat from '../lib/Chat.svelte'
+  import type ChatType from '../lib/Chat.svelte'
   import { desktop } from '../lib/device.svelte.ts'
+  import { formatList } from '../lib/format.ts'
   import { Game } from '../lib/game.svelte.ts'
   import Icon from '../lib/Icon.svelte'
   import { loadName, saveName, saveRoom } from '../lib/store.ts'
   import { roundHue } from '../lib/hue.ts'
-  import End from './End.svelte'
-  import Lobby from './Lobby.svelte'
+  import type EndType from './End.svelte'
+  import type LobbyType from './Lobby.svelte'
   import Round from './Round.svelte'
 
   let { code, entered, go }: { code: string; entered: boolean; go: (to: string, joined?: boolean) => void } = $props()
+
+  let LobbyComp = $state.raw<typeof LobbyType | null>(null)
+  let EndComp = $state.raw<typeof EndType | null>(null)
+  let ChatComp = $state.raw<typeof ChatType | null>(null)
+  let lobbyJob: Promise<typeof LobbyType> | null = null
+  let endJob: Promise<typeof EndType> | null = null
+  let chatJob: Promise<typeof ChatType> | null = null
 
   let game = $state.raw<Game | null>(null)
   let info = $state.raw<RoomInfo | null>(null)
@@ -42,6 +50,18 @@
   $effect(() => {
     void screen
     scrollTo(0, 0)
+  })
+  $effect(() => {
+    if (!snap) return
+    if (snap.phase === 'lobby' && !snap.solo && !LobbyComp) {
+      lobbyJob ??= import('./Lobby.svelte').then((m) => (LobbyComp = m.default))
+    }
+    if ((snap.phase === 'end' || review) && !EndComp) {
+      endJob ??= import('./End.svelte').then((m) => (EndComp = m.default))
+    }
+    if (!snap.solo && !inlineChat && game?.chatOpen && !ChatComp) {
+      chatJob ??= import('../lib/Chat.svelte').then((m) => (ChatComp = m.default))
+    }
   })
 
   function roomKeys(e: KeyboardEvent) {
@@ -107,7 +127,7 @@
       <button class="btn main" onclick={enter}>Continuar</button>
     {:else}
       <h1>Sala <span>{code}</span></h1>
-      <p>{info.players.length ? `${new Intl.ListFormat('pt-BR').format(info.players)} já ${info.players.length > 1 ? 'entraram' : 'entrou'}.` : info.known ? 'Só falta você voltar.' : 'Ninguém está aqui agora, mas dá pra entrar e esperar.'}</p>
+      <p>{info.players.length ? `${formatList(info.players)} já ${info.players.length > 1 ? 'entraram' : 'entrou'}.` : info.known ? 'Só falta você voltar.' : 'Ninguém está aqui agora, mas dá pra entrar e esperar.'}</p>
       <form
         class="field"
         onsubmit={(e) => {
@@ -122,11 +142,11 @@
   </main>
 {:else if game && snap}
   {#if snap.phase === 'lobby' && !snap.solo && review && game.lastEnd}
-    <End {game} snap={game.lastEnd} {go} onback={() => (review = false)} />
+    {#if EndComp}<EndComp {game} snap={game.lastEnd} {go} onback={() => (review = false)} />{/if}
   {:else if snap.phase === 'lobby' && !snap.solo}
-    <Lobby {game} {snap} {go} onreview={game.lastEnd ? () => (review = true) : undefined} />
+    {#if LobbyComp}<LobbyComp {game} {snap} {go} onreview={game.lastEnd ? () => (review = true) : undefined} />{/if}
   {:else if snap.phase === 'end'}
-    <End {game} {snap} {go} />
+    {#if EndComp}<EndComp {game} {snap} {go} />{/if}
   {:else if snap.round}
     <Round {game} {snap} {go} />
   {:else}
@@ -176,7 +196,7 @@
         <button class="chat-scrim" type="button" aria-label="Fechar chat" onclick={() => game?.setChatOpen(false)}></button>
       {/if}
       <section class={['chat-panel', { sheet: !desktop.current }]} aria-label="Chat da sala">
-        <Chat {game} {snap} onclose={() => game?.setChatOpen(false)} />
+        {#if ChatComp}<ChatComp {game} {snap} onclose={() => game?.setChatOpen(false)} />{/if}
       </section>
     </div>
   {/if}
@@ -249,7 +269,7 @@
     color: #fff;
     font-size: 0.9375rem;
     box-shadow: 0 12px 30px -10px rgb(0 0 0 / 0.75);
-    backdrop-filter: blur(16px);
+    backdrop-filter: blur(10px);
   }
   .peek span {
     overflow: hidden;
@@ -307,7 +327,7 @@
     background: rgb(24 21 30 / 0.92);
     border: 1px solid var(--line);
     box-shadow: 0 24px 64px -16px rgb(0 0 0 / 0.8);
-    backdrop-filter: blur(22px);
+    backdrop-filter: blur(12px);
     pointer-events: auto;
   }
   .chat-panel.sheet {
@@ -319,10 +339,6 @@
     border-radius: 24px 24px 0 0;
     border-bottom: 0;
     background: rgb(22 19 28 / 0.96);
-  }
-  :global(.lite) .peek,
-  :global(.lite) .chat-panel {
-    background: #1a1622;
     backdrop-filter: none;
   }
 </style>

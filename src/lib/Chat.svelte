@@ -235,6 +235,7 @@
     align-items: flex-start;
     gap: 3px;
     max-width: 92%;
+    contain: layout style;
   }
   .msg.me {
     align-self: flex-end;

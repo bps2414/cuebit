@@ -3,6 +3,7 @@
   import { MODES } from '../../shared/modes.ts'
   import { coverUrl, songCount, songLink, type Snapshot } from '../../shared/types.ts'
   import FitTitle from '../lib/FitTitle.svelte'
+  import { formatNum } from '../lib/format.ts'
   import type { Game } from '../lib/game.svelte.ts'
   import Icon from '../lib/Icon.svelte'
   import { unlock } from '../lib/audio.ts'
@@ -23,7 +24,7 @@
       (mode.rule !== 'lives' || survived(ranking[0]!) === survived(ranking[1]!)),
   )
   const title = $derived(
-    snap.solo ? me.score.toLocaleString('pt-BR') : mode.rule === 'coop' ? `Vocês fizeram ${me.score.toLocaleString('pt-BR')}` : tie ? 'Empate' : ranking[0]!.n === snap.me ? 'Você venceu' : `${ranking[0]!.name} venceu`,
+    snap.solo ? formatNum(me.score) : mode.rule === 'coop' ? `Vocês fizeram ${formatNum(me.score)}` : tie ? 'Empate' : ranking[0]!.n === snap.me ? 'Você venceu' : `${ranking[0]!.name} venceu`,
   )
 
   let busy = $state(false)
@@ -72,8 +73,8 @@
     <p class="num">
       {#if snap.solo}
         {me.hits} de {songCount(history.length)}.
-        {#if me.score > record && me.score > 0}{record ? `Recorde novo, antes era ${record.toLocaleString('pt-BR')}.` : 'Primeiro recorde com essa configuração.'}
-        {:else if record}Seu recorde é {record.toLocaleString('pt-BR')}.{/if}
+        {#if me.score > record && me.score > 0}{record ? `Recorde novo, antes era ${formatNum(record)}.` : 'Primeiro recorde com essa configuração.'}
+        {:else if record}Seu recorde é {formatNum(record)}.{/if}
       {:else}{mode.name}, {songCount(history.length)}{/if}
     </p>
     <div class="go">
@@ -104,7 +105,7 @@
                 {#if mode.rule === 'lives'}{p.outAt === -1 ? 'chegou depois' : p.outAt === null ? 'sobreviveu' : `caiu na música ${p.outAt + 1}`}
                 {:else}{p.hits} {p.hits === 1 ? 'acerto' : 'acertos'}{/if}
               </span>
-              <strong class="num">{p.score.toLocaleString('pt-BR')}</strong>
+              <strong class="num">{formatNum(p.score)}</strong>
             </li>
           {/each}
         </ol>
@@ -134,7 +135,7 @@
         {#each history as h, i (i)}
           <li>
             <a href={songLink(h.song.vid)} target="_blank" rel="noreferrer">
-              <img src={coverUrl(h.song.cover, 120)} alt="" width="56" height="56" loading="lazy" />
+              <img src={coverUrl(h.song.cover, 120)} alt="" width="56" height="56" loading="lazy" decoding="async" />
               <span><b>{h.song.title}{h.second ? ` + ${h.second.title}` : ''}</b><small>{h.song.artist}{h.second ? ` e ${h.second.artist}` : ''}</small></span>
             </a>
             <span class="marks">
@@ -224,6 +225,7 @@
     align-items: center;
     gap: 14px;
     padding: 9px 0;
+    contain: layout style;
   }
   .songs a {
     display: flex;

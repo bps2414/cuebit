@@ -1,13 +1,24 @@
 <script lang="ts">
   import Home from './screens/Home.svelte'
-  import Room from './screens/Room.svelte'
+  import type RoomType from './screens/Room.svelte'
 
   let path = $state(location.pathname)
   /** Set when the player has just tapped their way in, so the join screen can be skipped. */
   let entered = $state(false)
   const code = $derived(path.match(/^\/s\/([a-z]{4})\/?$/i)?.[1]?.toUpperCase())
 
+  let RoomComp = $state.raw<typeof RoomType | null>(null)
+  let loadingRoom: Promise<typeof RoomType> | null = null
+  function ensureRoom() {
+    if (RoomComp) return
+    loadingRoom ??= import('./screens/Room.svelte').then((m) => (RoomComp = m.default))
+  }
+  $effect(() => {
+    if (code) ensureRoom()
+  })
+
   function go(to: string, joined = false) {
+    if (to.startsWith('/s/')) ensureRoom()
     entered = joined
     history.pushState(null, '', to)
     path = to
@@ -23,7 +34,9 @@
 />
 
 {#if code}
-  {#key code}<Room {code} {entered} {go} />{/key}
+  {#if RoomComp}
+    {#key code}<RoomComp {code} {entered} {go} />{/key}
+  {/if}
 {:else}
   <Home {go} />
 {/if}

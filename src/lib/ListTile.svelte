@@ -9,7 +9,7 @@
 <li>
   <button class={['tile', { on }]} aria-pressed={on} onclick={onpick}>
     <span class="art">
-      {#if list.covers[0]}<img src={coverUrl(list.covers[0], 264)} alt="" loading="lazy" width="264" height="264" />{/if}
+      {#if list.covers[0]}<img src={coverUrl(list.covers[0], 264)} alt="" loading="lazy" decoding="async" width="264" height="264" />{/if}
       <span class="mark"><Icon name="check" size={18} /></span>
     </span>
     <strong>{name}</strong>
@@ -24,6 +24,7 @@
   li {
     position: relative;
     min-width: 0;
+    contain: layout style;
   }
   .tile {
     display: block;
@@ -36,7 +37,7 @@
     aspect-ratio: 1;
     margin-bottom: 9px;
     border-radius: 12px;
-    background: var(--fill);
+    background: #000;
     box-shadow: 0 10px 24px -10px rgb(0 0 0 / 0.55);
   }
   img {
@@ -44,12 +45,13 @@
     height: 100%;
     object-fit: cover;
     border-radius: inherit;
-    transition: filter 0.45s var(--ease);
-    filter: brightness(0.8);
+    /* Opacity over #000 is mathematically identical to brightness(0.8) without creating GPU filter passes. */
+    opacity: 0.8;
+    transition: opacity 0.45s var(--ease);
   }
   .tile:hover img,
   .on img {
-    filter: none;
+    opacity: 1;
   }
   .on .art {
     outline: 3px solid #fff;

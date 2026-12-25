@@ -1,6 +1,13 @@
 import type { Twist } from '../../shared/modes.ts'
 import { loadVolume, saveVolume } from './store.ts'
 
+interface ActivePlayback {
+  srcs: AudioBufferSourceNode[]
+  gain: GainNode
+  filter: BiquadFilterNode | null
+  startedAt: number
+}
+
 let ctx: AudioContext | null = null
 let out: GainNode
 let meter: AnalyserNode
@@ -8,9 +15,17 @@ let bins: Uint8Array<ArrayBuffer>
 let volume = loadVolume()
 /** Invalidates a play() that is still loading when something newer happens. */
 let turn = 0
-let current: { srcs: AudioBufferSourceNode[]; gain: GainNode } | null = null
+let current: ActivePlayback | null = null
+/** Compressed bytes (~480 KB each) stay lightweight so prefetch never triggers heavy PCM decoding during playback. */
+const rawBytes = new Map<string, Promise<ArrayBuffer | null>>()
+/** Decoded PCM buffers (~11 MB each) are created on demand when the audio thread is idle. */
 const buffers = new Map<string, Promise<AudioBuffer | null>>()
-const listeners = new Set<() => void>()
+const stateListeners = new Set<() => void>()
+const playListeners = new Set<() => void>()
+
+function notifyPlay() {
+  playListeners.forEach((fn) => fn())
+}
 
 function context(): AudioContext {
   if (!ctx) {
@@ -25,9 +40,11 @@ function context(): AudioContext {
     meter.fftSize = 256
     meter.smoothingTimeConstant = 0.7
     bins = new Uint8Array(meter.frequencyBinCount)
-    out.connect(meter).connect(ctx.destination)
+    // Direct path to destination; analyser taps in parallel so it stays off the critical audio path.
+    out.connect(ctx.destination)
+    out.connect(meter)
     const mine = ctx
-    ctx.onstatechange = () => ctx === mine && listeners.forEach((fn) => fn())
+    ctx.onstatechange = () => ctx === mine && stateListeners.forEach((fn) => fn())
   }
   return ctx
 }
@@ -41,35 +58,70 @@ export function unlock() {
 export function wake() {
   if (ctx && ctx.state !== 'running') void ctx.resume().catch(() => {})
 }
+
 let lastTime = -1
 let lastCheck = 0
+let frozenStrikes = 0
 /**
  * Some phones lose the speaker and leave the context "running" with its clock frozen, silent for good.
- * Checked now and then while music should be playing; true means it was frozen and a new context took over.
+ * Checked periodically while music is actively playing; tolerates brief CPU hiccups and tries soft resume
+ * before replacing the context, so transient spikes never cut the audio.
  */
 export function revive(): boolean {
   if (!ctx || ctx.state !== 'running' || !current) {
     lastTime = -1
+    frozenStrikes = 0
+    return false
+  }
+  // Never judge a context frozen while waiting for a future scheduled start (e.g. round 0 countdown).
+  if (ctx.currentTime < current.startedAt + 0.35) {
+    lastTime = -1
+    frozenStrikes = 0
     return false
   }
   // Checks that pile up after a hiccup are too close together to tell anything.
   if (performance.now() - lastCheck < 1000) return false
   lastCheck = performance.now()
-  const frozen = ctx.currentTime === lastTime
+  const advanced = ctx.currentTime !== lastTime
   lastTime = ctx.currentTime
-  if (!frozen) return false
+  if (advanced) {
+    frozenStrikes = 0
+    return false
+  }
+  frozenStrikes++
+  if (frozenStrikes === 1) return false
+  if (frozenStrikes === 2) {
+    const c = ctx
+    void c
+      .suspend()
+      .then(() => (ctx === c ? c.resume() : undefined))
+      .catch(() => {})
+    return false
+  }
   const dead = ctx
+  const prev = current
   ctx = null
   current = null
   lastTime = -1
+  frozenStrikes = 0
+  // Buffers belong to the dead context; keep rawBytes so re-decoding needs no network round-trip.
+  buffers.clear()
+  if (prev) disconnectGroup(prev)
+  notifyPlay()
   void dead.close().catch(() => {})
   unlock()
   return true
 }
+
 export const isRunning = () => ctx?.state === 'running'
+export const isPlaying = () => !!current && ctx?.state === 'running'
 export function onAudioState(fn: () => void) {
-  listeners.add(fn)
-  return () => void listeners.delete(fn)
+  stateListeners.add(fn)
+  return () => void stateListeners.delete(fn)
+}
+export function onPlayState(fn: () => void) {
+  playListeners.add(fn)
+  return () => void playListeners.delete(fn)
 }
 
 export const getVolume = () => volume
@@ -79,12 +131,26 @@ export function setVolume(v: number) {
   if (ctx) out.gain.setTargetAtTime(v ** 2, ctx.currentTime, 0.03)
 }
 
-export function preload(url: string): Promise<AudioBuffer | null> {
-  let job = buffers.get(url)
+/** Downloads only the compressed MP3 (~480 KB) without waking the PCM decoder while music is playing. */
+export function prefetch(url: string): Promise<ArrayBuffer | null> {
+  let job = rawBytes.get(url)
   if (!job) {
     job = fetch(url, { signal: AbortSignal.timeout(25_000) })
       .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
-      .then((data) => context().decodeAudioData(data))
+      .catch(() => {
+        rawBytes.delete(url)
+        return null
+      })
+    rawBytes.set(url, job)
+  }
+  return job
+}
+
+export function preload(url: string): Promise<AudioBuffer | null> {
+  let job = buffers.get(url)
+  if (!job) {
+    job = prefetch(url)
+      .then((data) => (data ? context().decodeAudioData(data.slice(0)) : null))
       .catch(() => {
         buffers.delete(url)
         return null
@@ -93,40 +159,90 @@ export function preload(url: string): Promise<AudioBuffer | null> {
   }
   return job
 }
-/** Decoded clips take about 10 MB each, so only the ones still needed stay in memory. */
+
+/** Decoded clips take about 11 MB each, so only the ones still needed stay in memory. */
 export function keep(urls: string[]) {
   for (const url of buffers.keys()) if (!urls.includes(url)) buffers.delete(url)
+  for (const url of rawBytes.keys()) if (!urls.includes(url)) rawBytes.delete(url)
 }
 
-const flipped = new WeakMap<AudioBuffer, AudioBuffer>()
-function reversed(buffer: AudioBuffer): AudioBuffer {
-  let copy = flipped.get(buffer)
-  if (!copy) {
-    copy = context().createBuffer(buffer.numberOfChannels, buffer.length, buffer.sampleRate)
-    for (let c = 0; c < buffer.numberOfChannels; c++) {
-      const data = copy.getChannelData(c)
-      data.set(buffer.getChannelData(c))
-      data.reverse()
-    }
-    flipped.set(buffer, copy)
-  }
-  return copy
+const yieldMain = (): Promise<void> => {
+  const sched = (globalThis as { scheduler?: { yield?: () => Promise<void> } }).scheduler
+  if (sched?.yield) return sched.yield()
+  return new Promise((r) => setTimeout(r, 0))
 }
+
+const flipped = new WeakMap<AudioBuffer, Promise<AudioBuffer>>()
+/** Reverses a buffer in small slices so the main thread and audio callback never stutter on weak phones. */
+function reversedAsync(buffer: AudioBuffer): Promise<AudioBuffer> {
+  let job = flipped.get(buffer)
+  if (!job) {
+    job = (async () => {
+      const c = context()
+      const copy = c.createBuffer(buffer.numberOfChannels, buffer.length, buffer.sampleRate)
+      const CHUNK = 65_536
+      for (let ch = 0; ch < buffer.numberOfChannels; ch++) {
+        const src = buffer.getChannelData(ch)
+        const dst = copy.getChannelData(ch)
+        const last = src.length - 1
+        for (let i = 0; i < src.length; i += CHUNK) {
+          const end = Math.min(src.length, i + CHUNK)
+          for (let j = i; j < end; j++) dst[j] = src[last - j]!
+          if (end < src.length) await yieldMain()
+        }
+      }
+      return copy
+    })()
+    flipped.set(buffer, job)
+  }
+  return job
+}
+
 /** Does the heavy work of a round before it starts, so the first note does not stutter. */
 export async function ready(urls: string[], twist: Twist) {
   const clips = await Promise.all(urls.map((u) => preload(u).then((b) => b ?? preload(u))))
-  if (twist.reverse) for (const clip of clips) if (clip) reversed(clip)
+  if (twist.reverse) await Promise.all(clips.map((clip) => (clip ? reversedAsync(clip) : null)))
+}
+
+function disconnectGroup(group: ActivePlayback) {
+  for (const src of group.srcs) {
+    try {
+      src.disconnect()
+    } catch {
+      // Already disconnected.
+    }
+  }
+  try {
+    group.filter?.disconnect()
+  } catch {}
+  try {
+    group.gain.disconnect()
+  } catch {}
 }
 
 export function stop(fade = 0.25) {
   turn++
   if (!ctx || !current) return
-  const { srcs, gain } = current
+  const active = current
   current = null
+  notifyPlay()
   const t = ctx.currentTime
-  gain.gain.cancelScheduledValues(t)
-  gain.gain.setTargetAtTime(0, t, fade / 3)
-  for (const src of srcs) src.stop(t + fade + 0.1)
+  active.gain.gain.cancelScheduledValues(t)
+  active.gain.gain.setTargetAtTime(0, t, fade / 3)
+  let remaining = active.srcs.length
+  const finish = () => {
+    if (--remaining <= 0) disconnectGroup(active)
+  }
+  for (const src of active.srcs) {
+    src.onended = finish
+    try {
+      src.stop(t + fade + 0.1)
+    } catch {
+      finish()
+    }
+  }
+  // Safety net in case a suspended context never fires onended.
+  window.setTimeout(() => disconnectGroup(active), Math.ceil((fade + 0.35) * 1000))
 }
 
 /**
@@ -138,6 +254,8 @@ export async function play(urls: string[], twist: Twist | null, start: number, e
   const clips = await Promise.all(urls.map(preload))
   if (clips.some((b) => !b)) return false
   if (mine !== turn) return true
+  const resolved = twist?.reverse ? await Promise.all(clips.map((c) => reversedAsync(c!))) : (clips as AudioBuffer[])
+  if (mine !== turn) return true
   const c = context()
   stop(0.15)
   const rate = twist?.rate ?? 1
@@ -146,7 +264,7 @@ export async function play(urls: string[], twist: Twist | null, start: number, e
   // Some phones report nonsense, hence the ceiling.
   const late = elapsed() + Math.min(0.5, c.outputLatency || c.baseLatency || 0)
   const at = c.currentTime + Math.max(0, -late)
-  const loud = clips.length > 1 ? 0.55 : 1
+  const loud = resolved.length > 1 ? 0.55 : 1
   gain.gain.setValueAtTime(0, at)
   gain.gain.linearRampToValueAtTime(loud, at + 0.06)
   if (twist?.clip) {
@@ -156,8 +274,9 @@ export async function play(urls: string[], twist: Twist | null, start: number, e
     gain.gain.linearRampToValueAtTime(0, Math.max(at + 0.07, cut))
   }
   let input: AudioNode = gain
+  let filter: BiquadFilterNode | null = null
   if (twist && twist.muffle !== 'none') {
-    const filter = c.createBiquadFilter()
+    filter = c.createBiquadFilter()
     filter.type = 'lowpass'
     filter.Q.value = 0.6
     if (twist.muffle === 'open') {
@@ -169,23 +288,24 @@ export async function play(urls: string[], twist: Twist | null, start: number, e
     input = filter
   }
   gain.connect(out)
-  const srcs = clips.map((clip) => {
+  const srcs = resolved.map((clip) => {
     const src = c.createBufferSource()
-    src.buffer = twist?.reverse ? reversed(clip!) : clip!
+    src.buffer = clip
     src.playbackRate.value = rate
     // Long rounds outlast the 30 second clip.
     src.loop = true
     src.connect(input)
-    src.start(at, (start + Math.max(0, late) * rate) % clip!.duration)
+    src.start(at, (start + Math.max(0, late) * rate) % clip.duration)
     return src
   })
-  current = { srcs, gain }
+  current = { srcs, gain, filter, startedAt: at }
+  notifyPlay()
   return true
 }
 
 /** Loudness of the low end, 0 to 1, for the cover's pulse. */
 export function level(): number {
-  if (!ctx || !current) return 0
+  if (!ctx || !current || ctx.state !== 'running' || ctx.currentTime < current.startedAt) return 0
   meter.getByteFrequencyData(bins)
   let sum = 0
   for (let i = 1; i < 9; i++) sum += bins[i]!
@@ -202,6 +322,10 @@ function tone(freq: number, at: number, length: number, peak: number, type: Osci
   gain.gain.linearRampToValueAtTime(peak, at + 0.008)
   gain.gain.exponentialRampToValueAtTime(0.0001, at + length)
   osc.connect(gain).connect(out)
+  osc.onended = () => {
+    osc.disconnect()
+    gain.disconnect()
+  }
   osc.start(at)
   osc.stop(at + length + 0.02)
 }

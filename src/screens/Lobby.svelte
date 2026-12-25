@@ -7,6 +7,7 @@
   import { getFeatured, listName } from '../lib/api.ts'
   import Chat from '../lib/Chat.svelte'
   import { desktop } from '../lib/device.svelte.ts'
+  import { formatList } from '../lib/format.ts'
   import type { Game } from '../lib/game.svelte.ts'
   import Icon from '../lib/Icon.svelte'
   import ListTile from '../lib/ListTile.svelte'
@@ -40,7 +41,7 @@
   const shelf = $derived([...mine, ...featured.filter((f) => !mine.some((m) => m.id === f.id))])
   const people = $derived([me, ...snap.players.filter((p) => p.n !== snap.me && (p.on || snap.lists.some((l) => l.owner === p.n)))])
   const names = (list: string[]) =>
-    new Intl.ListFormat('pt-BR').format(list.length > 3 ? [...list.slice(0, 2), `mais ${list.length - 2}`] : list)
+    formatList(list.length > 3 ? [...list.slice(0, 2), `mais ${list.length - 2}`] : list)
   const missing = $derived(here.filter((p) => !snap.lists.some((l) => l.owner === p.n)).map((p) => (p.n === snap.me ? 'você' : p.name)))
   const block = $derived(
     here.length < 2
@@ -111,7 +112,7 @@
           {#each lists as l (l.id)}
             <div class="list">
               <span class="strip" aria-hidden="true">
-                {#each l.covers as c}<img src={coverUrl(c, 120)} alt="" width="56" height="56" />{/each}
+                {#each l.covers as c}<img src={coverUrl(c, 120)} alt="" width="56" height="56" loading="lazy" decoding="async" />{/each}
               </span>
               <a href={listLink(l.id)} target="_blank" rel="noreferrer">
                 {listName(l)}<small class="num">{songCount(l.total)}</small>
@@ -389,8 +390,8 @@
     display: grid;
     gap: 12px;
     padding: 14px var(--pad) max(16px, env(safe-area-inset-bottom));
-    background: rgb(16 14 20 / 0.86);
-    backdrop-filter: blur(20px) saturate(1.4);
+    background: rgb(16 14 20 / 0.88);
+    backdrop-filter: blur(10px) saturate(1.4);
   }
   @media (min-width: 720px) {
     .qr {
@@ -400,10 +401,6 @@
       grid-template-columns: 1fr auto;
       align-items: center;
     }
-  }
-  :global(.lite) .dock {
-    background: rgb(16 14 20 / 0.97);
-    backdrop-filter: none;
   }
 
   /* Desktop: what to play on the left, the room and its people always in sight on the right. */

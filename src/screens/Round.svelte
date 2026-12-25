@@ -2,10 +2,12 @@
   import { onMount, untrack } from 'svelte'
   import { CURSE_IDS, CURSES, LIVES, MODES, twistLabel, type Mode } from '../../shared/modes.ts'
   import { coverUrl, pairCode, pairOf, type Snapshot } from '../../shared/types.ts'
-  import { level, unlock } from '../lib/audio.ts'
-  import Chat from '../lib/Chat.svelte'
+  import { isPlaying, level, onPlayState, unlock } from '../lib/audio.ts'
+  import { paintBlurred } from '../lib/blur.ts'
+  import type ChatType from '../lib/Chat.svelte'
   import { desktop, lite } from '../lib/device.svelte.ts'
   import FitTitle from '../lib/FitTitle.svelte'
+  import { formatList, formatNum } from '../lib/format.ts'
   import type { Game } from '../lib/game.svelte.ts'
   import { roundHue } from '../lib/hue.ts'
   import Icon from '../lib/Icon.svelte'
@@ -15,15 +17,17 @@
 
   const r = $derived(snap.round!)
   const mode: Mode = $derived(MODES[snap.settings.mode])
-  const me = $derived(snap.players.find((p) => p.n === snap.me)!)
+  const playerById = $derived(new Map(snap.players.map((p) => [p.n, p])))
+  const me = $derived(playerById.get(snap.me)!)
   const answer = $derived(r.answer)
   const span = $derived(r.endsAt - r.startAt)
   const started = $derived(snap.phase !== 'load' && game.now >= r.startAt)
   const countdown = $derived(snap.phase === 'play' && r.i === 0 ? Math.ceil((r.startAt - game.now) / 1000) : 0)
-  const left = $derived(snap.phase === 'load' ? 1 : Math.min(1, Math.max(0, (r.endsAt - game.now) / span)))
   const startAt = $derived(r.startAt)
   const seconds = $derived(
-    snap.phase === 'load' ? snap.settings.seconds + (r.twist.ask === 'type' ? 5 : 0) : Math.ceil((left * span) / 1000),
+    snap.phase === 'load'
+      ? snap.settings.seconds + (r.twist.ask === 'type' ? 5 : 0)
+      : Math.max(0, Math.min(Math.ceil(span / 1000), Math.ceil((r.endsAt - game.now) / 1000))),
   )
   const hears = $derived(game.hears(snap))
   const alive = $derived(snap.players.filter((p) => p.outAt === null).length)
@@ -31,13 +35,13 @@
   const hearts = $derived(mode.rule === 'lives' || mode.rule === 'coop')
   const two = $derived(r.twist.ask === 'pair')
   const gain = $derived(answer?.gains[snap.me] ?? 0)
-  const show = (n: number) => n.toLocaleString('pt-BR')
+  const show = formatNum
   const out = $derived(me.outAt !== null && !(snap.phase === 'reveal' && me.outAt === r.i))
   const locked = $derived(r.myPick !== null)
   const mine = $derived(answer?.picks[snap.me])
   const hit = $derived(!!answer && mine?.i === answer.correct)
-  const nameOf = (n: number) => (n === snap.me ? 'você' : (snap.players.find((p) => p.n === n)?.name ?? 'alguém'))
-  const names = (list: string[]) => new Intl.ListFormat('pt-BR').format(list)
+  const nameOf = (n: number) => (n === snap.me ? 'você' : (playerById.get(n)?.name ?? 'alguém'))
+  const names = formatList
 
   const source = $derived.by(() => {
     const owners = answer?.song.owners ?? []
@@ -71,7 +75,16 @@
   let shake = $state(false)
   let field = $state<HTMLInputElement>()
   let menu = $state<HTMLDialogElement>()
-  let art = $state<HTMLElement>()
+  let glowEl = $state<HTMLElement>()
+  let sharpEl = $state<HTMLElement>()
+  let ChatComp = $state.raw<typeof ChatType | null>(null)
+  let chatJob: Promise<typeof ChatType> | null = null
+
+  $effect(() => {
+    if (desktop.current && !snap.solo && !ChatComp) {
+      chatJob ??= import('../lib/Chat.svelte').then((m) => (ChatComp = m.default))
+    }
+  })
 
   const roundIndex = $derived(r.i)
   $effect(() => {
@@ -98,10 +111,11 @@
     const run = el.animate(frames, { duration: span, delay: startAt - untrack(() => game.clock()), fill: 'both' })
     return () => run.cancel()
   }
-  // In steps on weak phones, where a new blur per frame is too much.
-  const clearing = $derived(
-    [13, 10.6, 8, 4.9, 0].map((px) => ({ filter: `blur(${px}px)`, easing: lite.on ? 'steps(2)' : 'linear' })),
-  )
+  const fadeOut: Keyframe[] = [{ opacity: 1 }, { opacity: 0 }]
+  const blurThumb = (url: string) => (canvas: HTMLCanvasElement) =>
+    paintBlurred(canvas, url, { size: 48, blur: 6, fallbackSize: 8 })
+  const blurReveal = (url: string) => (canvas: HTMLCanvasElement) =>
+    paintBlurred(canvas, url, { size: 64, blur: 4, fallbackSize: 12 })
 
   const canNext = $derived(!!answer && (snap.solo || (snap.host === snap.me && answer.saboteur === null && mode.rule !== 'bank')))
   const canHint = $derived(snap.phase === 'play' && !out && !locked && started && !r.cut.length && !r.clue && snap.hints > 0)
@@ -137,20 +151,57 @@
     if (canNext && (key === 'arrowright' || (key === 'enter' && !(e.target instanceof HTMLButtonElement)))) game.send({ t: 'next', i: r.i })
   }
 
-  // The light behind breathes with the low end of the song.
+  // The light behind breathes with the low end of the song, driving transforms directly on GPU layers.
   onMount(() => {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
     let frame = 0
     let swell = 0
-    const draw = () => {
-      if (lite.on) return art?.style.removeProperty('--swell')
+    let applied = -1
+    let lastSample = 0
+    let target = 0
+    const sampleInterval = lite.on ? 33 : 16
+    const draw = (now: number) => {
+      frame = 0
+      if (document.hidden) return
+      const active = isPlaying()
+      if (active) {
+        if (now - lastSample >= sampleInterval) {
+          target = level()
+          lastSample = now
+        }
+      } else {
+        target = 0
+      }
+      swell += (target - swell) * 0.22
+      if (!active && swell < 0.001) {
+        swell = 0
+        if (applied !== 0) {
+          if (glowEl) glowEl.style.transform = ''
+          if (sharpEl) sharpEl.style.transform = ''
+          applied = 0
+        }
+        return
+      }
+      if (Math.abs(swell - applied) >= 0.0005) {
+        if (glowEl) glowEl.style.transform = `scale(${(1 + swell * 0.35).toFixed(4)})`
+        if (sharpEl) sharpEl.style.transform = `scale(${(1.08 + swell * 0.07).toFixed(4)})`
+        applied = swell
+      }
       frame = requestAnimationFrame(draw)
-      if (!art) return
-      swell += (level() - swell) * 0.22
-      art.style.setProperty('--swell', String(1.08 + swell * 0.07))
     }
-    draw()
-    return () => cancelAnimationFrame(frame)
+    const kick = () => {
+      if (!frame && !document.hidden && (isPlaying() || swell > 0.001)) {
+        frame = requestAnimationFrame(draw)
+      }
+    }
+    const offPlay = onPlayState(kick)
+    document.addEventListener('visibilitychange', kick)
+    kick()
+    return () => {
+      offPlay()
+      document.removeEventListener('visibilitychange', kick)
+      if (frame) cancelAnimationFrame(frame)
+    }
   })
 </script>
 
@@ -180,11 +231,24 @@
 
 <div class={['round', { reveal: !!answer, room: !snap.solo, reading: !!r.verses && !answer }]}>
   <div class="stage" aria-hidden="true">
-    {#key `${r.i} ${r.preview}`}
-      <div class="art" bind:this={art}>
+    {#key r.i}
+      <div class="art">
         <!-- Light only, unrelated to the song: any album art here would hint at the answer. -->
-        <div class="glow" style:--hue={roundHue(r.i)}></div>
-        {#if answer && r.cover}<img class="sharp" src={coverUrl(r.cover, 1000)} alt="" />{/if}
+        <div class="glow" bind:this={glowEl} style:--hue={roundHue(r.i)}></div>
+        {#if answer && r.cover}
+          <div class="sharp">
+            <div class="sharp-inner" bind:this={sharpEl}>
+              <img
+                src={coverUrl(r.cover, 500)}
+                srcset={`${coverUrl(r.cover, 500)} 500w, ${coverUrl(r.cover, 1000)} 1000w`}
+                sizes="(min-width: 1024px) 50vw, 100vw"
+                decoding="async"
+                alt=""
+              />
+              <canvas class="sharp-blur" width="64" height="64" {@attach blurReveal(coverUrl(r.cover, 120))}></canvas>
+            </div>
+          </div>
+        {/if}
       </div>
     {/key}
   </div>
@@ -199,7 +263,7 @@
         {#each { length: LIVES } as _, i}<span class={{ gone: i >= me.lives }}><Icon name="heart" size={20} fill={i < me.lives} /></span>{/each}
       </span>
     {/if}
-    <strong class="num">{me.score.toLocaleString('pt-BR')}</strong>
+    <strong class="num">{show(me.score)}</strong>
     {#if !snap.solo && !desktop.current}
       <button class="icon-btn chat-btn" onclick={() => game.setChatOpen(true)} aria-label="Abrir chat da sala">
         <Icon name="chat" />
@@ -318,9 +382,18 @@
           {#each r.options as o, i (i)}
             <button class={['option', { chosen: picked.includes(i), cut: r.cut.includes(i) }]} disabled={!started || locked || out || r.cut.includes(i)} aria-pressed={picked.includes(i)} aria-label={r.twist.ask === 'cover' ? `Capa ${i + 1}` : undefined} onclick={() => pick(i)}>
               {#if r.twist.ask === 'cover'}
-                <img src={coverUrl(o.cover!, 264)} alt="" width="264" height="264" />
+                <img src={coverUrl(o.cover!, 264)} alt="" width="264" height="264" decoding="async" />
               {:else}
-                {#if o.cover}<img src={coverUrl(o.cover, 120)} alt="" width="52" height="52" {@attach r.twist.muffle === 'open' && along(clearing)} />{/if}
+                {#if o.cover}
+                  {#if r.twist.muffle === 'open'}
+                    <span class="thumb">
+                      <img src={coverUrl(o.cover, 120)} alt="" width="52" height="52" decoding="async" />
+                      <canvas class="thumb-blur" width="48" height="48" aria-hidden="true" {@attach blurThumb(coverUrl(o.cover, 120))} {@attach along(fadeOut)}></canvas>
+                    </span>
+                  {:else}
+                    <img src={coverUrl(o.cover, 120)} alt="" width="52" height="52" decoding="async" />
+                  {/if}
+                {/if}
                 <kbd>{i + 1}</kbd>
                 <span><b>{o.title}</b>{#if o.artist}<small>{o.artist}</small>{/if}</span>
               {/if}
@@ -370,7 +443,7 @@
         {@render board()}
       </div>
       <div class="side-chat">
-        <Chat {game} {snap} inline compact />
+        {#if ChatComp}<ChatComp {game} {snap} inline compact />{/if}
       </div>
     </aside>
   {/if}
@@ -426,22 +499,45 @@
       radial-gradient(45% 50% at 30% 35%, oklch(0.62 0.19 var(--hue)), transparent),
       radial-gradient(50% 45% at 75% 55%, oklch(0.55 0.17 calc(var(--hue) + 70)), transparent),
       radial-gradient(60% 50% at 50% 85%, oklch(0.5 0.16 calc(var(--hue) - 60)), transparent);
-    transform: scale(calc(1 + (var(--swell, 1.08) - 1.08) * 5));
+    will-change: transform;
   }
-  .art img {
+  .sharp {
     position: absolute;
+    inset: 0;
+    overflow: hidden;
+  }
+  .sharp-inner {
+    position: absolute;
+    inset: 0;
+    transform: scale(1.08);
+    will-change: transform;
+  }
+  .sharp-inner img,
+  .sharp-blur {
+    position: absolute;
+    inset: 0;
     width: 100%;
     height: 100%;
     object-fit: cover;
-    transform: scale(var(--swell, 1.08));
   }
-  .sharp {
-    animation: sharpen 0.9s var(--ease) both;
+  .sharp-inner img {
+    animation: sharpen-in 0.85s var(--ease) both;
   }
-  @keyframes sharpen {
+  .sharp-blur {
+    animation: sharpen-veil 0.9s var(--ease) both;
+    pointer-events: none;
+  }
+  @keyframes sharpen-in {
     from {
       opacity: 0;
-      filter: blur(14px);
+    }
+  }
+  @keyframes sharpen-veil {
+    from {
+      opacity: 0.92;
+    }
+    to {
+      opacity: 0;
     }
   }
   .stage::after {
@@ -531,12 +627,13 @@
     font-weight: 900;
     font-stretch: 125%;
     line-height: 1;
+    text-shadow: 0 6px 28px rgb(16 14 20 / 0.55);
+    will-change: transform, opacity;
     animation: beat 0.9s var(--ease) both;
   }
   @keyframes beat {
     from {
-      transform: scale(1.5);
-      filter: blur(12px);
+      transform: scale(1.42);
       opacity: 0;
     }
   }
@@ -594,6 +691,7 @@
     border-radius: inherit;
     background: #fff;
     transform-origin: left;
+    will-change: transform;
   }
   .options {
     display: grid;
@@ -634,6 +732,28 @@
     flex: none;
     margin-left: -8px;
     border-radius: 10px;
+  }
+  .option .thumb {
+    position: relative;
+    flex: none;
+    width: 52px;
+    height: 52px;
+    margin-left: -8px;
+    border-radius: 10px;
+    overflow: hidden;
+  }
+  .option .thumb img,
+  .option .thumb-blur {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    border-radius: 0;
+    object-fit: cover;
+  }
+  .option .thumb-blur {
+    will-change: opacity;
   }
   .option em {
     flex: none;
@@ -740,7 +860,7 @@
     margin-bottom: 10px;
     color: var(--soft);
   }
-  .option span {
+  .option > span:not(.thumb) {
     flex: 1;
     min-width: 0;
   }
@@ -963,10 +1083,6 @@
       display: block;
     }
   }
-  :global(.lite) .sharp,
-  :global(.lite) .count {
-    animation: none;
-  }
 
   /* Desktop: the question takes the whole table, the score sits beside it, and the reveal opens the cover. */
   @media (min-width: 1024px) {
@@ -1046,6 +1162,16 @@
       width: 68px;
       height: 68px;
       margin-left: -10px;
+    }
+    .option .thumb {
+      width: 68px;
+      height: 68px;
+      margin-left: -10px;
+    }
+    .option .thumb img {
+      width: 100%;
+      height: 100%;
+      margin-left: 0;
     }
     .option b {
       font-size: 1.3125rem;
