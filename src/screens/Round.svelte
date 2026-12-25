@@ -103,7 +103,7 @@
     if (n >= 1 && n <= r.options.length) pick(n - 1)
   }
 
-  // The cover comes into focus as time runs, and breathes with the low end of the song.
+  // The covers behind breathe with the low end of the song.
   onMount(() => {
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches
     let frame = 0
@@ -111,9 +111,7 @@
     const draw = () => {
       frame = requestAnimationFrame(draw)
       if (!art) return
-      const p = 1 - left
       swell += ((still ? 0 : level()) - swell) * 0.22
-      art.style.setProperty('--blur', `${snap.phase === 'reveal' ? 0 : 52 - 40 * p ** 1.4}px`)
       art.style.setProperty('--swell', String(1.08 + swell * 0.07))
     }
     draw()
@@ -130,9 +128,9 @@
         {#if r.options[0]?.cover}
           <!-- All four covers melted together: colour for the screen, no clue about which one it is. -->
           <div class="mix">{#each r.options as o}<img src={coverUrl(o.cover!, 120)} alt="" />{/each}</div>
-        {:else if !r.cover}
+        {:else}
           <div class="mix">{#each snap.lists.flatMap((l) => l.covers).slice(0, 4) as c}<img src={coverUrl(c, 120)} alt="" />{/each}</div>
-        {:else}<img class="hint" src={coverUrl(r.cover, 120)} alt="" />{/if}
+        {/if}
         {#if answer && r.cover}<img class="sharp" src={coverUrl(r.cover, 1000)} alt="" />{/if}
       </div>
     {/key}
@@ -268,7 +266,7 @@
               {#if r.twist.ask === 'cover'}
                 <img src={coverUrl(o.cover!, 264)} alt="" width="264" height="264" />
               {:else}
-                {#if o.cover}<img src={coverUrl(o.cover, 120)} alt="" width="52" height="52" />{/if}
+                {#if o.cover}<img src={coverUrl(o.cover, 120)} alt="" width="52" height="52" style:filter={r.twist.muffle === 'open' ? `blur(${(left ** 0.7 * 13).toFixed(1)}px)` : undefined} />{/if}
                 <kbd>{i + 1}</kbd>
                 <span><b>{o.title}</b>{#if o.artist}<small>{o.artist}</small>{/if}</span>
               {/if}
@@ -360,9 +358,6 @@
     height: 100%;
     object-fit: cover;
     transform: scale(var(--swell, 1.08));
-  }
-  .hint {
-    filter: blur(var(--blur, 52px)) saturate(1.2);
   }
   .sharp {
     animation: sharpen 0.9s var(--ease) both;

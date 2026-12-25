@@ -577,8 +577,7 @@ export class Room extends DurableObject<Env> {
     }
     round.options = cards.map((t) => ({
       ...(twist.ask === 'artist' ? { title: t.artist, artist: '' } : { title: t.title, artist: twist.bare ? '' : t.artist }),
-      // Where the big cover slowly comes into focus, small ones next to the names would answer it.
-      ...(((twist.muffle !== 'open' && !twist.bare) || twist.ask === 'cover') && { cover: t.cover }),
+      ...((!twist.bare || twist.ask === 'cover') && { cover: t.cover }),
     }))
     return round
   }
@@ -950,7 +949,7 @@ export class Room extends DurableObject<Env> {
             preview: r.preview,
             preview2: r.preview2 ?? null,
             offset: r.offset ?? 0,
-            cover: s.phase === 'reveal' || (!r.options[0]?.cover && !r.twist.bare) ? r.track.cover : null,
+            cover: s.phase === 'reveal' ? r.track.cover : null,
             cut: r.hints?.[me.n] ?? [],
             clue: r.twist.ask === 'type' && r.hints?.[me.n] ? clue(r.track) : '',
             twist: r.curse && r.curse.by !== me.n ? { ...r.twist, ...CURSES[r.curse.id].twist } : r.twist,

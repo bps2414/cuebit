@@ -90,7 +90,7 @@ export const MODES = {
   classico: { name: 'Clássico', text: 'Ouça e escolha a música certa.', group: 'Teste de ouvido', rule: 'race', solo: true, twist: {} },
   foco: {
     name: 'Fora de foco',
-    text: 'O som começa abafado e a capa borrada. Os dois vão ficando nítidos juntos.',
+    text: 'O som começa abafado e as capas borradas. Tudo vai ficando nítido junto.',
     group: 'Teste de ouvido',
     rule: 'race',
     solo: true,
@@ -145,7 +145,7 @@ export function twistsFor(mode: ModeId, count: number, hard: boolean, fits: (ask
   const deck = mode === 'caos' ? CHAOS.filter((t) => fits(t.ask ?? 'song')) : mode === 'tiktok' ? TIKTOK : mode === 'pesadelo' ? NIGHTMARE : [MODES[mode].twist as Partial<Twist>]
   const out: Twist[] = []
   while (out.length < count) out.push(...shuffle(deck).map((t) => ({ ...PLAIN, ...t })))
-  // Where the cover coming into focus is the whole point, it stays.
+  // Where the covers coming into focus are the whole point, they stay.
   if (hard) for (const t of out) Object.assign(t, { bare: t.muffle !== 'open', clip: t.clip || (t.muffle === 'open' ? 0 : 5) })
   return out.slice(0, count)
 }

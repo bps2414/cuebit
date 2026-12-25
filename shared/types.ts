@@ -75,7 +75,7 @@ export interface Song {
 export interface Option {
   title: string
   artist: string
-  /** Absent when the round's own cover is the clue. */
+  /** Absent on the hard level. */
   cover?: string
 }
 export interface Pick {
@@ -91,7 +91,7 @@ export interface PublicRound {
   preview2: string | null
   /** Where in the clip the music starts, in seconds. */
   offset: number
-  /** The song's cover: always there on the reveal, before it only in rounds where it is the clue. */
+  /** The song's cover, only from the reveal on: even blurred, it tells the answer to whoever knows the album. */
   cover: string | null
   twist: Twist
   options: Option[]
