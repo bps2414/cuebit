@@ -27,8 +27,7 @@ export class Playlist extends DurableObject<Env> {
   private working: Promise<void> | null = null
   private loading: Promise<ListSummary | { error: string }> | null = null
 
-  constructor(ctx: DurableObjectState, env: Env) {
-    super(ctx, env)
+  private createTable() {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS tracks (
       vid TEXT PRIMARY KEY, title TEXT, artist TEXT, seconds INTEGER,
       status INTEGER DEFAULT 0, tries INTEGER DEFAULT 0, dz INTEGER, dtitle TEXT, dartist TEXT, cover TEXT)`)
@@ -51,6 +50,7 @@ export class Playlist extends DurableObject<Env> {
         return undefined
       })
       if (list) {
+        this.createTable()
         const keep = new Set(list.tracks.map((t) => t.vid))
         const known = new Set(this.sql.exec<{ vid: string }>('SELECT vid FROM tracks').toArray().map((r) => r.vid))
         for (const vid of known) if (!keep.has(vid)) this.sql.exec('DELETE FROM tracks WHERE vid = ?', vid)
@@ -138,6 +138,7 @@ export class Playlist extends DurableObject<Env> {
   }
 
   async pool(want: number): Promise<PoolTrack[]> {
+    if (!this.meta) return []
     if (this.count(1) < want && this.count(0)) await this.resolve()
     return this.sql
       .exec<{ dz: number; title: string; artist: string; cover: string; vid: string }>(

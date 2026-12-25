@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte'
-  import { getRoom } from '../lib/api.ts'
+  import type { RoomInfo } from '../../shared/types.ts'
+  import { ApiError, getRoom } from '../lib/api.ts'
   import { unlock } from '../lib/audio.ts'
   import Backdrop from '../lib/Backdrop.svelte'
   import { Game } from '../lib/game.svelte.ts'
@@ -12,8 +13,10 @@
   let { code, entered, go }: { code: string; entered: boolean; go: (to: string, joined?: boolean) => void } = $props()
 
   let game = $state.raw<Game | null>(null)
-  let info = $state.raw<{ solo: boolean; players: string[] } | null>(null)
+  let info = $state.raw<RoomInfo | null>(null)
   let missing = $state('')
+  let gone = $state(false)
+  let review = $state(false)
   let name = $state(loadName())
 
   const snap = $derived(game?.snap ?? null)
@@ -24,19 +27,31 @@
       null,
   )
 
+  // Each phase is its own screen, so it opens from the top.
+  const screen = $derived(!snap ? 'gate' : snap.round ? `round ${snap.round.i}` : review ? 'review' : snap.phase)
+  $effect(() => {
+    void screen
+    scrollTo(0, 0)
+  })
+
   function enter() {
     unlock()
     saveName(name.trim())
     game = new Game(code, name.trim())
   }
-  onMount(async () => {
-    // svelte-ignore state_referenced_locally
-    if (entered) return enter()
+  async function look() {
+    missing = ''
     try {
       info = await getRoom(code)
     } catch (e) {
       missing = (e as Error).message
+      gone = e instanceof ApiError && e.status === 404
     }
+  }
+  onMount(() => {
+    // svelte-ignore state_referenced_locally
+    if (entered) enter()
+    else void look()
   })
   onDestroy(() => game?.leave())
 </script>
@@ -45,25 +60,30 @@
 
 {#if missing}
   <main class="gate">
-    <h1>Sala fechada</h1>
+    <h1>{gone ? 'Sala fechada' : 'Não deu pra abrir a sala'}</h1>
     <p>{missing}</p>
-    <button class="btn main" onclick={() => go('/')}>Ir para o início</button>
+    {#if !gone}<button class="btn main" onclick={look}>Tentar de novo</button>{/if}
+    <button class={['btn', { main: gone }]} onclick={() => go('/')}>Ir para o início</button>
   </main>
 {:else if game?.status === 'closed'}
   <main class="gate">
-    <h1>Você saiu da sala</h1>
+    <h1>{game.closeCode === 4001 ? 'A sala abriu em outro lugar' : game.closeCode === 4003 ? 'Não deu pra ficar na sala' : 'A conexão caiu'}</h1>
     <p>{game.notice}</p>
     <button class="btn main" onclick={() => location.reload()}>Entrar de novo</button>
     <button class="btn" onclick={() => go('/')}>Ir para o início</button>
   </main>
 {:else if !game && info}
   <main class="gate">
-    {#if info.solo}
+    {#if info.solo && !info.known}
+      <h1>Essa partida é solo</h1>
+      <p>Quem criou está jogando sozinho. Você pode começar a sua.</p>
+      <button class="btn main" onclick={() => go('/')}>Começar a minha</button>
+    {:else if info.solo}
       <h1>Sua partida está aqui</h1>
       <button class="btn main" onclick={enter}>Continuar</button>
     {:else}
       <h1>Sala <span>{code}</span></h1>
-      <p>{info.players.length ? `${new Intl.ListFormat('pt-BR').format(info.players)} já ${info.players.length > 1 ? 'entraram' : 'entrou'}.` : 'Você é a primeira pessoa aqui.'}</p>
+      <p>{info.players.length ? `${new Intl.ListFormat('pt-BR').format(info.players)} já ${info.players.length > 1 ? 'entraram' : 'entrou'}.` : info.known ? 'Só falta você voltar.' : 'Ninguém está aqui agora, mas dá pra entrar e esperar.'}</p>
       <form
         class="field"
         onsubmit={(e) => {
@@ -77,23 +97,32 @@
     {/if}
   </main>
 {:else if game && snap}
-  {#if snap.phase === 'lobby' && !snap.solo}
-    <Lobby {game} {snap} {go} />
+  {#if snap.phase === 'lobby' && !snap.solo && review && game.lastEnd}
+    <End {game} snap={game.lastEnd} {go} onback={() => (review = false)} />
+  {:else if snap.phase === 'lobby' && !snap.solo}
+    <Lobby {game} {snap} {go} onreview={game.lastEnd ? () => (review = true) : undefined} />
   {:else if snap.phase === 'end'}
     <End {game} {snap} {go} />
   {:else if snap.round}
     <Round {game} {snap} {go} />
   {:else}
     <main class="gate">
-      {#if game.notice}
+      {#if game.failed}
         <h1>Não deu pra começar</h1>
-        <p>{game.notice}</p>
-        <button class="btn main" onclick={() => go('/')}>Escolher outras playlists</button>
-      {:else}<p aria-live="polite">Sorteando as músicas…</p>{/if}
+        <p>{game.failed}</p>
+        <button
+          class="btn main"
+          onclick={() => {
+            game?.send({ t: 'again' })
+            if (game) game.failed = ''
+          }}>Tentar de novo</button
+        >
+      {:else}<p aria-live="polite">{snap.phase === 'load' ? 'Buscando o trecho…' : 'Sorteando as músicas…'}</p>{/if}
+      <button class="btn" onclick={() => go('/')}>Voltar ao início</button>
     </main>
   {/if}
   {#if game.status === 'lost'}<p class="toast" role="status">Reconectando…</p>
-  {:else if game.notice && snap.phase !== 'load' && (snap.round || snap.phase !== 'play') && !(snap.solo && snap.phase === 'lobby')}
+  {:else if game.notice}
     <p class="toast" role="alert">{game.notice}</p>
   {/if}
 {:else}

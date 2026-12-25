@@ -1,21 +1,21 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { MODES } from '../../shared/modes.ts'
-  import { coverUrl, type Snapshot } from '../../shared/types.ts'
+  import { coverUrl, songCount, type Snapshot } from '../../shared/types.ts'
   import FitTitle from '../lib/FitTitle.svelte'
   import type { Game } from '../lib/game.svelte.ts'
   import Icon from '../lib/Icon.svelte'
   import { unlock } from '../lib/audio.ts'
   import { addHeard, updateRecord } from '../lib/store.ts'
 
-  let { game, snap, go }: { game: Game; snap: Snapshot; go: (to: string) => void } = $props()
+  let { game, snap, go, onback }: { game: Game; snap: Snapshot; go: (to: string) => void; onback?: () => void } = $props()
 
   const mode = $derived(MODES[snap.settings.mode])
   const history = $derived(snap.history ?? [])
   const me = $derived(snap.players.find((p) => p.n === snap.me)!)
   const survived = (p: { outAt: number | null }) => (p.outAt === null ? Infinity : p.outAt)
   const ranking = $derived(
-    [...snap.players].sort((a, b) => (mode.rule === 'lives' ? survived(b) - survived(a) || b.score - a.score : b.score - a.score)),
+    snap.players.filter((p) => p.on || p.score || history.some((h) => h.picks[p.n])).sort((a, b) => (mode.rule === 'lives' ? survived(b) - survived(a) || b.score - a.score : b.score - a.score)),
   )
   const tie = $derived(
     ranking.length > 1 &&
@@ -25,6 +25,11 @@
   const title = $derived(
     snap.solo ? me.score.toLocaleString('pt-BR') : tie ? 'Empate' : ranking[0]!.n === snap.me ? 'Você venceu' : `${ranking[0]!.name} venceu`,
   )
+
+  let busy = $state(false)
+  $effect(() => {
+    if (game.notice) busy = false
+  })
 
   let record = $state(0)
   onMount(() => {
@@ -49,6 +54,15 @@
       .slice(0, 6)
   })
   const shared = $derived(snap.solo ? 0 : history.filter((h) => h.song.owners.length > 1).length)
+  /** Shortest start of the name that tells everybody apart. */
+  const tag = (name: string) => {
+    const letters = [...name]
+    for (let n = 1; n < 4; n++) {
+      const start = letters.slice(0, n).join('')
+      if (ranking.filter((p) => [...p.name].slice(0, n).join('') === start).length < 2) return start
+    }
+    return letters.slice(0, 4).join('')
+  }
   const call = (p: { n: number; name: string }) => (p.n === snap.me ? 'Você' : p.name)
 </script>
 
@@ -57,19 +71,25 @@
     <FitTitle text={title} />
     <p class="num">
       {#if snap.solo}
-        {me.hits} de {history.length} músicas.
-        {#if me.score > record && me.score > 0}{record ? `Recorde novo, antes era ${record.toLocaleString('pt-BR')}.` : 'Seu primeiro recorde nesse modo.'}
+        {me.hits} de {songCount(history.length)}.
+        {#if me.score > record && me.score > 0}{record ? `Recorde novo, antes era ${record.toLocaleString('pt-BR')}.` : 'Primeiro recorde com essa configuração.'}
         {:else if record}Seu recorde é {record.toLocaleString('pt-BR')}.{/if}
-      {:else}{mode.name}, {history.length} {history.length === 1 ? 'música' : 'músicas'}{/if}
+      {:else}{mode.name}, {songCount(history.length)}{/if}
     </p>
     <div class="go">
-      <button
-        class="btn main"
-        onclick={() => {
-          unlock()
-          game.send({ t: 'again' })
-        }}>{snap.solo ? 'Jogar de novo' : 'Revanche'}</button
-      >
+      {#if onback}
+        <button class="btn main" onclick={onback}>Voltar pra sala</button>
+      {:else}
+        <button
+          class="btn main"
+          disabled={busy}
+          onclick={() => {
+            unlock()
+            busy = true
+            game.send({ t: 'again' })
+          }}>{busy ? 'Preparando…' : snap.solo ? 'Jogar de novo' : 'Revanche'}</button
+        >
+      {/if}
       <button class="btn" onclick={() => go('/')}>Início</button>
     </div>
   </header>
@@ -82,7 +102,10 @@
           {#each ranking as p (p.n)}
             <li>
               <span class="name">{call(p)}</span>
-              <span class="num soft">{p.hits} {p.hits === 1 ? 'acerto' : 'acertos'}</span>
+              <span class="num soft">
+                {#if mode.rule === 'lives'}{p.outAt === -1 ? 'chegou depois' : p.outAt === null ? 'sobreviveu' : `caiu na música ${p.outAt + 1}`}
+                {:else}{p.hits} {p.hits === 1 ? 'acerto' : 'acertos'}{/if}
+              </span>
               <strong class="num">{p.score.toLocaleString('pt-BR')}</strong>
             </li>
           {/each}
@@ -118,7 +141,7 @@
               {#each snap.solo ? [me] : ranking as p (p.n)}
                 {const ok = $derived(h.picks[p.n]?.i === h.correct)}
                 <span class={{ ok }} title="{call(p)} {ok ? 'acertou' : 'não acertou'}">
-                  {#if !snap.solo}<i aria-hidden="true">{p.name[0]}</i>{/if}<Icon name={ok ? 'check' : 'x'} size={18} />
+                  {#if !snap.solo}<i aria-hidden="true">{tag(p.name)}</i>{/if}<Icon name={ok ? 'check' : 'x'} size={18} />
                   <span class="sr">{call(p)} {ok ? 'acertou' : 'não acertou'}</span>
                 </span>
               {/each}
@@ -250,6 +273,7 @@
   @media (min-width: 900px) {
     main {
       grid-template-columns: 1fr 1fr;
+      grid-template-rows: auto auto 1fr;
       gap: 48px 72px;
     }
     main section:last-child {

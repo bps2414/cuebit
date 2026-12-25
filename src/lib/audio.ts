@@ -17,7 +17,7 @@ function context(): AudioContext {
     // Keeps playing on iPhones with the silent switch on.
     const session = (navigator as { audioSession?: { type: string } }).audioSession
     if (session) session.type = 'playback'
-    ctx = new AudioContext({ latencyHint: 'playback' })
+    ctx = new AudioContext({ latencyHint: 'balanced' })
     out = ctx.createGain()
     out.gain.value = volume ** 2
     meter = ctx.createAnalyser()
@@ -99,7 +99,8 @@ export async function play(url: string, twist: Twist | null, elapsed: () => numb
   src.playbackRate.value = rate
 
   const gain = c.createGain()
-  const late = elapsed()
+  // Counting the speaker delay is what keeps two phones side by side in step.
+  const late = elapsed() + (c.outputLatency || c.baseLatency || 0)
   const at = c.currentTime + Math.max(0, -late)
   const offset = Math.max(0, late) * rate
   if (offset >= buffer.duration) return true

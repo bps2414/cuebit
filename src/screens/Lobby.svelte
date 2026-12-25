@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { renderSVG } from 'uqr'
-  import { coverUrl, ROUND_CHOICES, SECOND_CHOICES, type ListSummary, type Snapshot } from '../../shared/types.ts'
+  import { coverUrl, songCount, ROUND_CHOICES, SECOND_CHOICES, type ListSummary, type Snapshot } from '../../shared/types.ts'
   import { MODES } from '../../shared/modes.ts'
   import AddList from '../lib/AddList.svelte'
   import { getFeatured, listName } from '../lib/api.ts'
@@ -12,14 +12,22 @@
   import Segmented from '../lib/Segmented.svelte'
   import { loadLists, saveLists } from '../lib/store.ts'
 
-  let { game, snap, go }: { game: Game; snap: Snapshot; go: (to: string) => void } = $props()
+  let { game, snap, go, onreview }: { game: Game; snap: Snapshot; go: (to: string) => void; onreview?: () => void } = $props()
 
   let mine = $state.raw(loadLists())
   let featured = $state.raw<ListSummary[]>([])
+  let shelfState = $state<'loading' | 'ok' | 'failed'>('loading')
   let copied = $state(false)
-  onMount(async () => {
-    featured = await getFeatured().catch(() => [])
-  })
+  async function loadShelf() {
+    shelfState = 'loading'
+    try {
+      featured = await getFeatured()
+      shelfState = 'ok'
+    } catch {
+      shelfState = 'failed'
+    }
+  }
+  onMount(loadShelf)
 
   const link = $derived(`${location.origin}/s/${snap.code}`)
   const qr = $derived(renderSVG(link, { border: 1, whiteColor: 'transparent', blackColor: '#100e14' }))
@@ -29,19 +37,21 @@
   const owns = (id: string) => snap.lists.some((l) => l.id === id && l.owner === snap.me)
   const shelf = $derived([...mine, ...featured.filter((f) => !mine.some((m) => m.id === f.id))])
   const people = $derived([me, ...snap.players.filter((p) => p.n !== snap.me && (p.on || snap.lists.some((l) => l.owner === p.n)))])
+  const names = (list: string[]) =>
+    new Intl.ListFormat('pt-BR').format(list.length > 3 ? [...list.slice(0, 2), `mais ${list.length - 2}`] : list)
+  const missing = $derived(here.filter((p) => !snap.lists.some((l) => l.owner === p.n)).map((p) => (p.n === snap.me ? 'você' : p.name)))
   const block = $derived(
     here.length < 2
       ? 'Mande o código pra alguém entrar.'
       : !snap.lists.length
         ? 'Falta colocar uma playlist.'
-        : MODES[snap.settings.mode].rule === 'duel' && new Set(snap.lists.map((l) => l.owner)).size < 2
-          ? 'No Duelo de gostos cada um coloca a sua. Falta uma playlist.'
+        : MODES[snap.settings.mode].rule === 'duel' && missing.length
+          ? `No Duelo de gostos cada um coloca a sua. Falta a de ${names(missing)}.`
           : '',
   )
-  const names = (list: string[]) => new Intl.ListFormat('pt-BR').format(list)
 
   function toggle(l: ListSummary) {
-    game.send(owns(l.id) ? { t: 'removeList', id: l.id } : { t: 'addList', id: l.id })
+    game.send(owns(l.id) ? { t: 'removeList', id: l.id, owner: snap.me } : { t: 'addList', id: l.id })
   }
   function add(l: ListSummary) {
     mine = [l, ...mine.filter((m) => m.id !== l.id)]
@@ -68,6 +78,7 @@
         <h1 aria-label="Código da sala: {snap.code.split('').join(' ')}">{snap.code}</h1>
         <p>Quem tiver o código ou o link entra e coloca a própria playlist.</p>
         <button class="btn main" onclick={share}><Icon name="share" size={20} />{copied ? 'Link copiado' : 'Mandar o link'}</button>
+        {#if onreview}<button class="btn" onclick={onreview}>Ver último resultado</button>{/if}
       </div>
       <div class="qr" role="img" aria-label="QR code do link da sala">{@html qr}</div>
     </div>
@@ -92,10 +103,10 @@
                   {#each l.covers as c}<img src={coverUrl(c, 120)} alt="" width="56" height="56" />{/each}
                 </span>
                 <a href="https://music.youtube.com/playlist?list={l.id}" target="_blank" rel="noreferrer">
-                  {listName(l)}<small class="num">{l.total} músicas</small>
+                  {listName(l)}<small class="num">{songCount(l.total)}</small>
                 </a>
-                {#if p.n === snap.me}
-                  <button class="icon-btn" onclick={() => game.send({ t: 'removeList', id: l.id })} aria-label="Tirar {listName(l)}"><Icon name="x" size={20} /></button>
+                {#if p.n === snap.me || !p.on}
+                  <button class="icon-btn" onclick={() => game.send({ t: 'removeList', id: l.id, owner: p.n })} aria-label="Tirar {listName(l)}"><Icon name="x" size={20} /></button>
                 {/if}
               </div>
             {:else}
@@ -112,6 +123,11 @@
       <ul class="shelf">
         {#each shelf as l (l.id)}<ListTile list={l} on={owns(l.id)} onpick={() => toggle(l)} />{/each}
       </ul>
+      {#if shelfState === 'loading'}<p class="none">Carregando as playlists prontas…</p>
+      {:else if shelfState === 'failed'}
+        <p class="none">As playlists prontas não carregaram.</p>
+        <button class="btn retry" onclick={loadShelf}>Tentar de novo</button>
+      {/if}
     </section>
 
     <ModePicker value={snap.settings.mode} onpick={(mode) => game.send({ t: 'settings', settings: { mode } })} />
@@ -131,22 +147,24 @@
         options={SECOND_CHOICES.map((value) => ({ value, text: `${value} s` }))}
         onpick={(seconds) => game.send({ t: 'settings', settings: { seconds } })}
       />
-      <Segmented
-        label="Onde sai o som"
-        value={snap.settings.sound}
-        options={[
-          { value: 'all', text: 'Em todos' },
-          { value: 'host', text: 'Só em quem criou' },
-        ]}
-        onpick={(sound) => game.send({ t: 'settings', settings: { sound } })}
-      />
+      {#if snap.settings.mode !== 'sabotagem'}
+        <Segmented
+          label="Onde sai o som"
+          value={snap.settings.sound}
+          options={[
+            { value: 'all', text: 'Em todos' },
+            { value: 'host', text: 'Só em quem criou' },
+          ]}
+          onpick={(sound) => game.send({ t: 'settings', settings: { sound } })}
+        />
+      {/if}
     </section>
   </main>
 
   <div class="dock">
     <p aria-live="polite">
       {#if block}{block}
-      {:else if me.ready}{waiting.length ? `Falta ${names(waiting)} concordar.` : 'Começando…'}
+      {:else if me.ready}{waiting.length ? `Falta ${names(waiting)} ${waiting.length > 1 ? 'concordarem' : 'concordar'}.` : 'Começando…'}
       {:else if waiting.length < here.length - 1}{names(here.filter((p) => p.ready).map((p) => p.name))} já {here.filter((p) => p.ready).length > 1 ? 'concordaram' : 'concordou'}. E você?
       {:else}Começa quando todo mundo concordar com as playlists e o modo.{/if}
     </p>
@@ -176,9 +194,9 @@
   }
   h1 {
     margin-left: -0.04em;
-    font-size: clamp(4.5rem, 24vw, 6rem);
+    font-size: clamp(4rem, 22vw, 6rem);
     font-weight: 880;
-    font-stretch: 112%;
+    font-stretch: 100%;
     line-height: 0.95;
   }
   .invite p {
@@ -277,6 +295,12 @@
     color: var(--soft);
     font-size: 0.9375rem;
     font-weight: 450;
+  }
+  .invite .btn {
+    margin: 0 6px 8px 0;
+  }
+  .retry {
+    margin-top: 12px;
   }
   .none {
     padding-top: 14px;

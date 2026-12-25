@@ -13,6 +13,14 @@ export interface ListDetail extends ListSummary {
   missed: { title: string; artist: string }[]
 }
 
+export interface RoomInfo {
+  solo: boolean
+  /** Whether the caller already belongs to this room. */
+  known: boolean
+  /** Names of the other people connected now. */
+  players: string[]
+}
+
 export type Phase = 'lobby' | 'load' | 'play' | 'reveal' | 'end'
 export interface Settings {
   mode: ModeId
@@ -33,7 +41,7 @@ export interface PublicPlayer {
   answered: boolean
   ready: boolean
   lives: number
-  /** Round in which the player was knocked out, or null. */
+  /** Round in which the player was knocked out, null while in, -1 when they arrived too late to play. */
   outAt: number | null
 }
 export interface PublicList {
@@ -86,7 +94,7 @@ export interface Snapshot {
   lists: PublicList[]
   total: number
   round: PublicRound | null
-  next: { preview: string; cover: string } | null
+  next: { preview: string } | null
   history: HistoryItem[] | null
 }
 
@@ -101,9 +109,11 @@ export type ClientMsg =
   | { t: 'again' }
   | { t: 'settings'; settings: Partial<Settings> }
   | { t: 'addList'; id: string }
-  | { t: 'removeList'; id: string }
+  | { t: 'removeList'; id: string; owner: number }
 
 export type ServerMsg = { t: 'state'; s: Snapshot } | { t: 'pong'; c: number; s: number } | { t: 'wrong'; i: number } | { t: 'error'; msg: string }
+
+export const songCount = (n: number) => (n === 1 ? '1 música' : `${n} músicas`)
 
 export const coverUrl = (md5: string, size: number) =>
   `https://cdn-images.dzcdn.net/images/cover/${md5}/${size}x${size}-000000-80-0-0.jpg`

@@ -23,7 +23,7 @@
     inset: -22%;
     background-size: cover;
     background-position: center;
-    filter: blur(64px) saturate(1.5) brightness(0.42);
+    filter: blur(64px) saturate(1.5) brightness(0.29);
     animation: in 1.2s var(--ease);
   }
   @keyframes in {

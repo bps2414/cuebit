@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { coverUrl, type ListSummary } from '../../shared/types.ts'
+  import { coverUrl, songCount, type ListSummary } from '../../shared/types.ts'
   import { listName } from './api.ts'
   import Icon from './Icon.svelte'
   let { list, on, onpick, onremove }: { list: ListSummary; on: boolean; onpick: () => void; onremove?: () => void } = $props()
@@ -13,7 +13,7 @@
       <span class="mark"><Icon name="check" size={18} /></span>
     </span>
     <strong>{name}</strong>
-    <small class="num">{list.total} músicas</small>
+    <small class="num">{list.truncated ? 'primeiras ' : ''}{songCount(list.total)}</small>
   </button>
   {#if onremove}
     <button class="remove" onclick={onremove} aria-label="Tirar {name} daqui"><Icon name="x" size={16} /></button>

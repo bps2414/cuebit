@@ -76,8 +76,11 @@ export const CURSES = {
 export type CurseId = keyof typeof CURSES
 export const CURSE_IDS = Object.keys(CURSES) as CurseId[]
 
-export function twistFor(mode: ModeId): Twist {
-  if (mode === 'caos') return { ...PLAIN, ...CHAOS[Math.floor(Math.random() * CHAOS.length)] }
+export function twistFor(mode: ModeId, manyArtists: boolean): Twist {
+  if (mode === 'caos') {
+    const deck = manyArtists ? CHAOS : CHAOS.filter((t) => t.ask !== 'artist')
+    return { ...PLAIN, ...deck[Math.floor(Math.random() * deck.length)] }
+  }
   if (mode === 'tiktok') return { ...PLAIN, rate: Math.random() < 0.6 ? 1.3 : 0.78 }
   return { ...PLAIN, ...MODES[mode].twist }
 }

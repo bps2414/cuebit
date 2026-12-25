@@ -1,3 +1,4 @@
+import type { Twist } from '../../shared/modes.ts'
 import type { ClientMsg, ServerMsg, Snapshot } from '../../shared/types.ts'
 import * as audio from './audio.ts'
 import { playerId } from './store.ts'
@@ -12,6 +13,11 @@ export class Game {
   /** Server time, refreshed every frame while a round is on screen. */
   now = $state(Date.now())
   silent = $state(false)
+  /** Why a solo game could not start; stays until one does. */
+  failed = $state('')
+  closeCode = $state(0)
+  /** Last finished game, still readable from the lobby after a rematch was called. */
+  lastEnd = $state.raw<Snapshot | null>(null)
 
   private ws: WebSocket | null = null
   private offset = 0
@@ -24,6 +30,8 @@ export class Game {
   private retryTimer = 0
   private lastSecond = 0
   private dead = false
+  private heard = 0
+  private beat = 0
   private offAudio: () => void
 
   constructor(
@@ -40,6 +48,33 @@ export class Game {
     this.silent = !audio.isRunning()
     this.connect()
     this.loop()
+    this.beat = window.setInterval(() => this.checkPulse(20_000), 12_000)
+    document.addEventListener('visibilitychange', this.wake)
+    window.addEventListener('online', this.wake)
+  }
+
+  /** Phones drop sockets silently when the screen locks, so silence means reconnect. */
+  private checkPulse(limit: number) {
+    if (this.status === 'closed' || this.ws?.readyState !== WebSocket.OPEN) return
+    if (performance.now() - this.heard > limit) this.reconnect()
+    else this.ws.send('hb')
+  }
+  private wake = () => {
+    if (document.hidden || this.dead || this.status === 'closed') return
+    this.retries = 0
+    if (this.ws?.readyState !== WebSocket.OPEN) return this.reconnect()
+    const asked = performance.now()
+    this.ws.send('hb')
+    setTimeout(() => {
+      if (this.heard < asked && !this.dead) this.reconnect()
+    }, 3000)
+  }
+  private reconnect() {
+    clearTimeout(this.retryTimer)
+    const old = this.ws
+    this.status = this.snap ? 'lost' : 'connecting'
+    this.connect()
+    old?.close()
   }
 
   private connect() {
@@ -51,14 +86,19 @@ export class Game {
     this.ws = ws
     ws.onopen = () => {
       this.status = 'open'
+      this.heard = performance.now()
       this.retries = 0
       this.bestTrip = Infinity
       this.readied = ''
       for (let i = 0; i < 5; i++) setTimeout(() => this.send({ t: 'ping', c: performance.now() }), i * 180)
     }
-    ws.onmessage = (e) => this.receive(JSON.parse(e.data))
+    ws.onmessage = (e) => {
+      this.heard = performance.now()
+      if (e.data !== 'hb') this.receive(JSON.parse(e.data))
+    }
     ws.onclose = (e) => {
       if (this.dead || ws !== this.ws) return
+      this.closeCode = e.code
       if (e.code === 4001 || e.code === 4003) {
         this.status = 'closed'
         this.notice = e.reason
@@ -95,7 +135,11 @@ export class Game {
       }
       return
     }
-    if (msg.t === 'error') return this.say(msg.msg)
+    if (msg.t === 'error') {
+      if (this.snap?.solo && this.snap.phase === 'lobby') this.failed = msg.msg
+      else this.say(msg.msg)
+      return
+    }
     if (msg.t === 'wrong') {
       this.misses++
       audio.sounds.wrong()
@@ -105,7 +149,10 @@ export class Game {
     const s = msg.s
     this.now = Date.now() + this.offset
     this.snap = s
-    if (s.phase === 'reveal' && before?.phase === 'play') {
+    if (s.round) this.failed = ''
+    if (s.phase === 'end') this.lastEnd = s
+    const outAt = s.players.find((p) => p.n === s.me)?.outAt ?? null
+    if (s.phase === 'reveal' && before?.phase === 'play' && this.hears(s) && (outAt === null || outAt === s.round?.i)) {
       if (s.round?.answer?.picks[s.me]?.i === s.round?.answer?.correct) audio.sounds.right()
       else audio.sounds.wrong()
     }
@@ -113,7 +160,7 @@ export class Game {
     this.syncMusic()
   }
 
-  private hears(s: Snapshot) {
+  hears(s: Snapshot) {
     return s.settings.sound === 'all' || s.solo || s.host === s.me
   }
 
@@ -132,22 +179,32 @@ export class Game {
       if (this.readied === key) return
       this.readied = key
       const ready = () => this.send({ t: 'ready', i: r.i })
-      if (this.hears(s)) void audio.preload(r.preview).then(ready)
+      if (this.hears(s)) void audio.preload(r.preview).then((b) => b ?? audio.preload(r.preview)).then(ready)
       else ready()
       return
     }
-    if (!this.hears(s)) return
+    if (!this.hears(s)) {
+      if (this.playing) audio.stop(0.3)
+      this.playing = ''
+      return
+    }
     const twisted = r.twist.reverse || r.twist.rate !== 1 || r.twist.clip > 0 || r.twist.muffle !== 'none'
     // On the reveal a distorted round plays again, now as it really sounds.
     const want = s.phase === 'reveal' && twisted ? `${key}:clean` : key
     if (this.playing === want) return
     this.playing = want
     const span = (r.endsAt - r.startAt) / 1000
-    if (want === key) void audio.play(r.preview, r.twist, () => (Date.now() + this.offset - r.startAt) / 1000, span)
+    if (want === key) void this.listen(want, r.preview, r.twist, () => (Date.now() + this.offset - r.startAt) / 1000, span)
     else {
       const from = Date.now()
-      void audio.play(r.preview, null, () => (Date.now() - from) / 1000, span)
+      void this.listen(want, r.preview, null, () => (Date.now() - from) / 1000, span)
     }
+  }
+
+  private async listen(key: string, url: string, twist: Twist | null, elapsed: () => number, span: number, tries = 0) {
+    if ((await audio.play(url, twist, elapsed, span)) || this.playing !== key || this.dead) return
+    this.say(tries < 4 ? 'O trecho não carregou. Tentando de novo…' : 'Esse trecho não carregou no seu aparelho.')
+    if (tries < 4) setTimeout(() => this.playing === key && !this.dead && void this.listen(key, url, twist, elapsed, span, tries + 1), 900)
   }
 
   private loop = () => {
@@ -158,7 +215,7 @@ export class Game {
     if (s.phase === 'play') {
       const left = Math.ceil((s.round.startAt - this.now) / 1000)
       if (left !== this.lastSecond) {
-        if (left > 0 && left <= 3 && s.round.i === 0) audio.sounds.tick()
+        if (left > 0 && left <= 3 && s.round.i === 0 && this.hears(s)) audio.sounds.tick()
         this.lastSecond = left
       }
     }
@@ -168,6 +225,10 @@ export class Game {
     this.dead = true
     cancelAnimationFrame(this.frame)
     clearTimeout(this.retryTimer)
+    clearTimeout(this.noticeTimer)
+    clearInterval(this.beat)
+    document.removeEventListener('visibilitychange', this.wake)
+    window.removeEventListener('online', this.wake)
     this.offAudio()
     audio.stop()
     this.ws?.close(1000)

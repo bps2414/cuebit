@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { MODES } from '../../shared/modes.ts'
-  import { coverUrl, ROUND_CHOICES, SECOND_CHOICES, type ListDetail, type ListSummary, type Settings } from '../../shared/types.ts'
+  import { coverUrl, songCount, ROUND_CHOICES, SECOND_CHOICES, type ListDetail, type ListSummary, type Settings } from '../../shared/types.ts'
   import AddList from '../lib/AddList.svelte'
   import { createRoom, getFeatured, getList, getRoom, listName } from '../lib/api.ts'
   import { unlock } from '../lib/audio.ts'
@@ -26,12 +26,15 @@
   let code = $state('')
   let details = $state.raw<Record<string, ListDetail>>({})
   let nameField = $state<HTMLInputElement>()
+  let removed = $state.raw<{ list: ListSummary; chosen: boolean } | null>(null)
+  let removedTimer = 0
 
   const all = $derived([...mine, ...featured.filter((f) => !mine.some((m) => m.id === f.id))])
   const picked = $derived(all.filter((l) => chosen.includes(l.id)))
   const songs = $derived(picked.reduce((n, l) => n + l.total, 0))
   const soloOk = $derived(MODES[settings.mode].solo)
   const missed = $derived(mine.filter((l) => chosen.includes(l.id)).flatMap((l) => details[l.id]?.missed ?? []))
+  const playable = $derived(picked.reduce((n, l) => n + (details[l.id] ?? l).ready, 0))
   const pending = $derived(mine.some((l) => chosen.includes(l.id) && (details[l.id]?.pending ?? 0) > 0))
 
   // The hero walks through the covers of what is selected: each one arrives blurred and comes into focus.
@@ -81,16 +84,30 @@
     store.saveChosen(ids)
     error = ''
   }
-  const toggle = (id: string) => choose(chosen.includes(id) ? chosen.filter((c) => c !== id) : [...chosen, id])
+  function toggle(id: string) {
+    if (picked.length >= 24 && !chosen.includes(id)) return void (error = 'Cabem 24 playlists por partida.')
+    flip(id)
+  }
+  const flip = (id: string) => choose(chosen.includes(id) ? chosen.filter((c) => c !== id) : [...chosen, id])
   function add(l: ListSummary) {
     mine = [l, ...mine.filter((m) => m.id !== l.id)]
     store.saveLists(mine)
     choose([...new Set([...chosen, l.id])])
   }
   function remove(id: string) {
+    removed = { list: mine.find((m) => m.id === id)!, chosen: chosen.includes(id) }
+    clearTimeout(removedTimer)
+    removedTimer = window.setTimeout(() => (removed = null), 6000)
     mine = mine.filter((m) => m.id !== id)
     store.saveLists(mine)
     if (!featured.some((f) => f.id === id)) choose(chosen.filter((c) => c !== id))
+  }
+  function undo() {
+    if (!removed) return
+    mine = [removed.list, ...mine]
+    store.saveLists(mine)
+    if (removed.chosen) choose([...new Set([...chosen, removed.list.id])])
+    removed = null
   }
   function set(s: Partial<Settings>) {
     settings = { ...settings, ...s }
@@ -101,11 +118,7 @@
     unlock()
     error = ''
     if (solo && !picked.length) return void (error = 'Escolha pelo menos uma playlist.')
-    if (!solo && !name.trim()) {
-      naming = true
-      setTimeout(() => nameField?.focus())
-      return
-    }
+    if (!solo && !name.trim()) return
     busy = solo ? 'solo' : 'room'
     store.saveName(name.trim())
     try {
@@ -115,6 +128,12 @@
       error = (e as Error).message
       busy = ''
     }
+  }
+
+  function askName() {
+    unlock()
+    naming = true
+    setTimeout(() => nameField?.focus())
   }
 
   async function join(e: Event) {
@@ -168,7 +187,7 @@
         <p class="note">As playlists prontas não carregaram. <button class="link" onclick={loadFeatured}>Tentar de novo</button></p>
       {/if}
       {#if pending}
-        <p class="note" aria-live="polite">Procurando os trechos das suas músicas. Já dá pra jogar.</p>
+        <p class="note" aria-live="polite">Procurando os trechos das suas músicas. {playable >= 15 ? 'Já dá pra jogar.' : 'Leva alguns segundos.'}</p>
       {:else if missed.length}
         <details>
           <summary>{missed.length === 1 ? '1 música ficou' : `${missed.length} músicas ficaram`} sem trecho e não {missed.length === 1 ? 'entra' : 'entram'} no jogo</summary>
@@ -217,6 +236,9 @@
 
   <div class="dock">
     {#if error}<p class="error" role="alert">{error}</p>{/if}
+    {#if removed}
+      <p class="sum" role="status">Playlist tirada. <button class="link" onclick={undo}>Desfazer</button></p>
+    {/if}
     {#if naming}
       <form
         class="field"
@@ -225,18 +247,19 @@
           if (name.trim()) start(false)
         }}
       >
-        <input bind:this={nameField} bind:value={name} maxlength="16" placeholder="Seu nome na sala" aria-label="Seu nome na sala" autocomplete="nickname" />
+        <button type="button" class="icon-btn" onclick={() => (naming = false)} aria-label="Voltar"><Icon name="back" /></button>
+        <input bind:this={nameField} bind:value={name} onkeydown={(e) => e.key === 'Escape' && (naming = false)} maxlength="16" placeholder="Seu nome na sala" aria-label="Seu nome na sala" autocomplete="nickname" />
         <button class="btn main" disabled={!name.trim() || !!busy}>{busy ? 'Criando…' : 'Criar sala'}</button>
       </form>
     {:else}
       <p class="sum num">
-        {#if picked.length === 1}<b>{listName(picked[0]!)}</b>, {songs} músicas
-        {:else if picked.length}<b>{picked.length} playlists</b>, {songs} músicas
+        {#if picked.length === 1}<b>{listName(picked[0]!)}</b>, {songCount(songs)}
+        {:else if picked.length}<b>{picked.length} playlists</b>, {songCount(songs)}
         {:else}Nenhuma playlist escolhida ainda{/if}
       </p>
       <div class="go">
-        <button class={['btn', { main: !soloOk }]} disabled={!!busy} onclick={() => start(false)}>
-          <Icon name="people" />{busy === 'room' ? 'Criando…' : 'Criar sala'}
+        <button class={['btn', { main: !soloOk }]} disabled={!!busy} onclick={askName}>
+          <Icon name="people" />Criar sala
         </button>
         {#if soloOk}
           <button class="btn main" disabled={!!busy} onclick={() => start(true)}>{busy === 'solo' ? 'Preparando…' : 'Jogar sozinho'}</button>

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onMount, untrack } from 'svelte'
   import { CURSE_IDS, CURSES, LIVES, MODES, twistLabel } from '../../shared/modes.ts'
   import { coverUrl, type Snapshot } from '../../shared/types.ts'
   import { level, unlock } from '../lib/audio.ts'
@@ -18,7 +18,12 @@
   const started = $derived(snap.phase !== 'load' && game.now >= r.startAt)
   const countdown = $derived(snap.phase === 'play' && r.i === 0 ? Math.ceil((r.startAt - game.now) / 1000) : 0)
   const left = $derived(snap.phase === 'load' ? 1 : Math.min(1, Math.max(0, (r.endsAt - game.now) / span)))
-  const seconds = $derived(Math.ceil((left * span) / 1000))
+  const seconds = $derived(
+    snap.phase === 'load' ? snap.settings.seconds + (r.twist.ask === 'type' ? 5 : 0) : Math.ceil((left * span) / 1000),
+  )
+  const hears = $derived(game.hears(snap))
+  const alive = $derived(snap.players.filter((p) => p.outAt === null).length)
+  const last = $derived(r.i + 1 >= snap.total || (mode.rule === 'lives' && alive <= (snap.solo ? 0 : 1)))
   const out = $derived(me.outAt !== null && !(snap.phase === 'reveal' && me.outAt === r.i))
   const locked = $derived(r.myPick !== null)
   const mine = $derived(answer?.picks[snap.me])
@@ -36,14 +41,14 @@
     if (!answer) return ''
     if (out) return ''
     if (hit) return `+${mine!.pts}`
-    if (!mine) return mode.rule === 'first' ? 'Foi mais rápido que você' : 'O tempo acabou'
+    if (!mine) return mode.rule === 'first' ? 'Ninguém levou essa' : 'O tempo acabou'
     if (r.options.length) return `Você foi de ${r.options[mine.i]?.title}`
     return 'Não foi dessa vez'
   })
   const first = $derived(
     answer && mode.rule === 'first' ? Object.entries(answer.picks).find(([, p]) => p.i === answer.correct)?.[0] : undefined,
   )
-  const board = $derived([...snap.players].sort((a, b) => b.score - a.score))
+  const board = $derived(snap.players.filter((p) => p.on || p.score || p.hits).sort((a, b) => b.score - a.score))
 
   let bet = $state(1)
   let text = $state('')
@@ -60,10 +65,11 @@
   $effect(() => {
     if (started && r.twist.ask === 'type' && snap.phase === 'play') field?.focus()
   })
+  let seen = untrack(() => game.misses)
   $effect(() => {
-    if (!game.misses) return
+    if (game.misses === seen) return
+    seen = game.misses
     shake = true
-    text = ''
     const t = setTimeout(() => (shake = false), 450)
     return () => clearTimeout(t)
   })
@@ -73,7 +79,7 @@
     game.send({ t: 'answer', i: r.i, pick: i, bet })
   }
   function keys(e: KeyboardEvent) {
-    if (e.target instanceof HTMLInputElement || e.metaKey || e.ctrlKey || e.altKey) return
+    if (e.target === field || e.metaKey || e.ctrlKey || e.altKey) return
     const n = Number(e.key)
     if (n >= 1 && n <= 4) pick(n - 1)
   }
@@ -113,17 +119,17 @@
     <p class="num">
       {#if mode.rule === 'lives'}Música {r.i + 1}{:else}{r.i + 1} de {snap.total}{/if}
     </p>
-    {#if mode.rule === 'lives'}
+    {#if mode.rule === 'lives' && me.outAt !== -1}
       <span class="lives" role="img" aria-label="{me.lives} de {LIVES} vidas">
         {#each { length: LIVES } as _, i}<span class={{ gone: i >= me.lives }}><Icon name="heart" size={20} fill={i < me.lives} /></span>{/each}
       </span>
     {/if}
     <strong class="num">{me.score.toLocaleString('pt-BR')}</strong>
-    <Volume />
+    {#if hears}<Volume />{/if}
   </header>
 
   <div class="mid">
-    {#if countdown > 0}
+    {#if countdown > 0 && countdown <= 3}
       {#key countdown}<p class="count num" aria-live="assertive">{countdown}</p>{/key}
     {/if}
   </div>
@@ -146,7 +152,7 @@
           {#if !hit && mine && mine.pts < 0}<span class="loss">{mine.pts}</span>{/if}
         </p>
         {#if (snap.solo || snap.host === snap.me) && answer.saboteur === null}
-          <button class="btn main" onclick={() => game.send({ t: 'next', i: r.i })}>{snap.next || mode.rule === 'lives' ? 'Próxima' : r.i + 1 < snap.total ? 'Próxima' : 'Ver resultado'}<Icon name="next" size={20} /></button>
+          <button class="btn main" onclick={() => game.send({ t: 'next', i: r.i })}>{last ? 'Ver resultado' : 'Próxima'}<Icon name="next" size={20} /></button>
         {/if}
       </div>
 
@@ -171,7 +177,7 @@
               <span class={['tick', { ok: got?.i === answer.correct }]}><Icon name={got?.i === answer.correct ? 'check' : 'x'} size={18} /></span>
               <span class="name">{p.name}</span>
               {#if mode.rule === 'lives'}
-                <span class="num">{p.outAt !== null ? 'fora' : `${p.lives} ${p.lives === 1 ? 'vida' : 'vidas'}`}</span>
+                <span class="num">{p.outAt === -1 ? 'só olhando' : p.outAt !== null ? 'fora' : `${p.lives} ${p.lives === 1 ? 'vida' : 'vidas'}`}</span>
               {:else if got?.pts}<span class="num delta">{got.pts > 0 ? '+' : ''}{got.pts}</span>{/if}
               <strong class="num">{p.score.toLocaleString('pt-BR')}</strong>
             </li>
@@ -181,7 +187,8 @@
     {:else}
       <div class="ask">
         <h1>
-          {#if out}Você está fora, mas pode torcer
+          {#if me.outAt === -1}A partida já começou. Você entra na próxima
+          {:else if out}Você está fora, mas pode torcer
           {:else if r.curse && r.curse.by !== snap.me}{nameOf(r.curse.by)} te sabotou: {CURSES[r.curse.id].name.toLowerCase()}
           {:else if r.curse}Limpa pra você, sabotada pros outros
           {:else}{twistLabel(r.twist)}{/if}
@@ -198,11 +205,14 @@
             class={['field', { shake }]}
             onsubmit={(e) => {
               e.preventDefault()
-              if (text.trim() && !out) game.send({ t: 'guess', i: r.i, text })
+              if (!text.trim() || out || !started) return
+              game.send({ t: 'guess', i: r.i, text })
+              text = ''
             }}
           >
             <input bind:this={field} bind:value={text} disabled={out} maxlength="120" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="send" placeholder="Nome da música" aria-label="Nome da música" />
-            <button class="btn main" disabled={!text.trim() || !started}>Chutar</button>
+            <!-- Keeps the phone keyboard open between guesses. -->
+            <button class="btn main" onmousedown={(e) => e.preventDefault()}>Chutar</button>
           </form>
           <p class="tip">Pode errar quantas vezes quiser. Acento e errinho de digitação não contam.</p>
         {/if}
@@ -236,7 +246,9 @@
     {/if}
   </main>
 
-  {#if game.silent}
+  {#if !hears}
+    <p class="speaker"><Icon name="sound" size={18} />O som sai no aparelho de {nameOf(snap.host)}</p>
+  {:else if game.silent}
     <button class="btn main unmute" onclick={unlock}><Icon name="sound" />Toque para ouvir</button>
   {/if}
 </div>
@@ -289,7 +301,7 @@
     content: '';
     position: absolute;
     inset: 0;
-    background: linear-gradient(rgb(16 14 20 / 0.6), transparent 26%, transparent 45%, rgb(16 14 20 / 0.55));
+    background: linear-gradient(rgb(16 14 20 / 0.72), rgb(16 14 20 / 0.6) 56px, transparent 140px, transparent 45%, rgb(16 14 20 / 0.55));
   }
   header {
     display: flex;
@@ -334,6 +346,16 @@
     max-width: 680px;
     margin: 0 auto;
     padding: 0 var(--pad) max(24px, env(safe-area-inset-bottom));
+  }
+  /* Long scoreboards push the title up over the bare cover, so it brings its own shade along. */
+  .reveal main {
+    max-width: none;
+    padding-top: 72px;
+    background: linear-gradient(transparent, rgb(16 14 20 / 0.66) 96px, rgb(16 14 20 / 0.5));
+  }
+  .reveal main > :global(*) {
+    max-width: 632px;
+    margin-inline: auto;
   }
   .ask {
     display: flex;
@@ -599,6 +621,18 @@
   .delta {
     color: var(--right);
   }
+  .speaker {
+    position: absolute;
+    top: calc(56px + env(safe-area-inset-top));
+    left: 0;
+    right: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-weight: 600;
+    text-shadow: 0 1px 10px rgb(16 14 20 / 0.8);
+  }
   .unmute {
     position: fixed;
     left: 50%;
@@ -638,6 +672,11 @@
       align-self: center;
       margin: 0;
       padding-bottom: 72px;
+    }
+    .reveal main {
+      max-width: 680px;
+      padding-top: 0;
+      background: none;
     }
   }
 </style>

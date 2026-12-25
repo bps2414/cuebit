@@ -7,19 +7,25 @@ import {
   type Phase,
   type Pick,
   type PublicList,
+  type RoomInfo,
   type ServerMsg,
   type Settings,
   type Snapshot,
   type Song,
 } from '../shared/types.ts'
-import { freshPreview, norm } from './deezer.ts'
+import { freshPreview, guessMatches, norm } from './deezer.ts'
 
 const MAX_PLAYERS = 12
-const MAX_LISTS = 24
+export const MAX_LISTS = 24
 const IDLE_MS = 45 * 60_000
 const GRACE_MS = 350
 const LOAD_MS = 8000
 const SURVIVAL_ROUNDS = 60
+/** Deezer links die after about 15 minutes. */
+const PREVIEW_MS = 9 * 60_000
+/** Clients beat every 12 s; a socket silent for longer than this is a dead phone. */
+const SILENT_MS = 75_000
+const MAX_TRIES = 4
 
 interface Player {
   n: number
@@ -41,6 +47,7 @@ interface Round {
   options: { title: string; artist: string }[]
   correct: number
   preview: string | null
+  previewAt: number
   startAt: number
   endsAt: number
   curse: { by: number; id: CurseId } | null
@@ -66,6 +73,8 @@ interface State {
   /** Sabotage: who picks the next curse, and the choice so far. */
   saboteur: number | null
   curse: CurseId | null
+  /** Failed attempts to load the current round because Deezer was down. */
+  tries: number
 }
 export interface CreateRoom {
   code: string
@@ -91,31 +100,21 @@ export function cleanSettings(base: Settings, input: Partial<Settings> | undefin
   if (ROUND_CHOICES.includes(input?.rounds as number)) s.rounds = input!.rounds!
   if (SECOND_CHOICES.includes(input?.seconds as number)) s.seconds = input!.seconds!
   if (input?.sound === 'all' || input?.sound === 'host') s.sound = input.sound
+  // Each player hears something different here, so one shared speaker cannot work.
+  if (s.mode === 'sabotagem') s.sound = 'all'
   return s
-}
-
-function distance(a: string, b: string) {
-  let row = Array.from({ length: b.length + 1 }, (_, i) => i)
-  for (let i = 1; i <= a.length; i++) {
-    const next = [i]
-    for (let j = 1; j <= b.length; j++)
-      next[j] = Math.min(row[j]! + 1, next[j - 1]! + 1, row[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1))
-    row = next
-  }
-  return row[b.length]!
-}
-
-/** Forgives typos and accents, not a different song. */
-export function guessMatches(guess: string, title: string) {
-  const g = norm(guess).replace(/ /g, '')
-  const t = norm(title).replace(/ /g, '')
-  return !!g && distance(g, t) <= Math.floor(t.length / 6)
 }
 
 export class Room extends DurableObject<Env> {
   private s = this.ctx.storage.kv.get<State>('s')
-  private preparing = new Map<number, Promise<void>>()
+  private preparing = new Map<number, Promise<boolean>>()
   private starting = false
+  private budgets = new WeakMap<WebSocket, { left: number; at: number }>()
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env)
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('hb', 'hb'))
+  }
 
   // ---------- entry points
 
@@ -138,6 +137,7 @@ export class Room extends DurableObject<Env> {
       seen: Date.now(),
       saboteur: null,
       curse: null,
+      tries: 0,
     }
     for (const id of input.lists) await this.addList(1, id)
     this.save()
@@ -145,8 +145,14 @@ export class Room extends DurableObject<Env> {
     return true
   }
 
-  info() {
-    return this.s ? { solo: this.s.solo, players: this.s.players.map((p) => p.name) } : null
+  info(pid: string): RoomInfo | null {
+    const s = this.s
+    if (!s) return null
+    return {
+      solo: s.solo,
+      known: pid === s.creator || s.players.some((p) => p.pid === pid),
+      players: this.here().filter((p) => p.pid !== pid).map((p) => p.name),
+    }
   }
 
   async fetch(req: Request): Promise<Response> {
@@ -163,7 +169,7 @@ export class Room extends DurableObject<Env> {
       ? null
       : s.solo && pid !== s.creator
         ? 'Essa partida é solo.'
-        : s.players.length >= MAX_PLAYERS
+        : pid !== s.creator && this.here().length >= MAX_PLAYERS
           ? 'A sala está cheia.'
           : null
     if (refusal) {
@@ -175,13 +181,18 @@ export class Room extends DurableObject<Env> {
     this.ctx.acceptWebSocket(server, [pid])
     if (player) player.name = name
     else {
+      // People who left without a playlist free their seat.
+      if (s.phase === 'lobby') {
+        const on = this.here()
+        s.players = s.players.filter((p) => on.includes(p) || p.pid === s.creator || s.lists.some((l) => l.owner === p.n))
+      }
       // The creator's playlists are stored under owner 1 before anyone connects.
       const taken = new Set([1, ...s.players.map((p) => p.n)])
       let n = 1
       if (pid !== s.creator) while (taken.has(n)) n++
-      player = { n, pid, name, score: 0, streak: 0, hits: 0, ready: false, lives: LIVES, outAt: s.phase === 'lobby' ? null : s.cur }
+      player = { n, pid, name, score: 0, streak: 0, hits: 0, ready: false, lives: LIVES, outAt: null }
       // Whoever arrives mid-game plays along, except in survival.
-      if (MODES[s.settings.mode].rule !== 'lives') player.outAt = null
+      if (s.phase !== 'lobby' && MODES[s.settings.mode].rule === 'lives') Object.assign(player, { lives: 0, outAt: -1 })
       s.players.push(player)
       if (s.phase === 'lobby') this.unready()
     }
@@ -194,6 +205,7 @@ export class Room extends DurableObject<Env> {
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
     const s = this.s
     if (!s || typeof raw !== 'string' || raw.length > 2000) return
+    if (!this.allow(ws)) return ws.close(4003, 'Mensagens demais. Entre de novo.')
     let m: ClientMsg
     try {
       m = JSON.parse(raw)
@@ -213,7 +225,7 @@ export class Room extends DurableObject<Env> {
       case 'answer':
         return this.answer(me, m.i, m.pick, m.bet)
       case 'curse':
-        if (s.phase !== 'reveal' || m.i !== s.cur || s.saboteur !== me.n || !CURSE_IDS.includes(m.id)) return
+        if (s.phase !== 'reveal' || m.i !== s.cur || s.saboteur !== me.n || s.curse === m.id || !CURSE_IDS.includes(m.id)) return
         s.curse = m.id
         return this.commit()
       case 'guess':
@@ -222,30 +234,34 @@ export class Room extends DurableObject<Env> {
         if (s.phase === 'reveal' && m.i === s.cur && (s.solo || me.n === this.host())) return this.advance()
         return
       case 'agree':
-        if (s.phase !== 'lobby' || s.solo) return
+        if (!this.editable() || s.solo || me.ready === !!m.on) return
         me.ready = !!m.on
         this.commit()
-        return this.maybeStart(ws)
-      case 'settings':
-        if (s.phase !== 'lobby') return
-        s.settings = cleanSettings(s.settings, m.settings, s.solo)
+        return this.maybeStart()
+      case 'settings': {
+        const settings = cleanSettings(s.settings, m.settings, s.solo)
+        if (!this.editable() || JSON.stringify(settings) === JSON.stringify(s.settings)) return
+        s.settings = settings
         this.unready()
         return this.commit()
+      }
       case 'addList': {
-        if (s.phase !== 'lobby') return
+        if (!this.editable()) return
         const error = await this.addList(me.n, String(m.id))
         if (error) return this.send(ws, { t: 'error', msg: error })
         this.unready()
         return this.commit()
       }
       case 'removeList':
-        if (s.phase !== 'lobby') return
-        s.lists = s.lists.filter((l) => !(l.id === m.id && l.owner === me.n))
+        if (!this.editable()) return
+        // Anyone may clear out the playlists of someone who left.
+        if (m.owner !== me.n && this.here().some((p) => p.n === m.owner)) return
+        s.lists = s.lists.filter((l) => !(l.id === m.id && l.owner === m.owner))
         this.unready()
         return this.commit()
       case 'again':
+        if (s.solo && (s.phase === 'end' || s.phase === 'lobby')) return void (await this.start())
         if (s.phase !== 'end') return
-        if (s.solo) return void (await this.start())
         s.phase = 'lobby'
         s.rounds = []
         this.unready()
@@ -272,7 +288,8 @@ export class Room extends DurableObject<Env> {
     }
     this.broadcast(ws)
     // Do not keep the others waiting for someone who left.
-    if (s.phase === 'load') await this.maybeGo(ws)
+    if (s.phase === 'lobby') await this.maybeStart(ws)
+    else if (s.phase === 'load') await this.maybeGo(ws)
     else if (s.phase === 'play') await this.maybeReveal(ws)
   }
 
@@ -292,6 +309,20 @@ export class Room extends DurableObject<Env> {
 
   // ---------- lobby
 
+  /** Once the draw begins, what everybody agreed to is frozen. */
+  private editable() {
+    return this.s!.phase === 'lobby' && !this.starting
+  }
+
+  private allow(ws: WebSocket) {
+    const now = Date.now()
+    const b = this.budgets.get(ws) ?? { left: 30, at: now }
+    b.left = Math.min(30, b.left + ((now - b.at) / 1000) * 10) - 1
+    b.at = now
+    this.budgets.set(ws, b)
+    return b.left >= 0
+  }
+
   private async addList(owner: number, id: string): Promise<string | null> {
     const s = this.s!
     if (!/^[\w-]{12,60}$/.test(id)) return 'Playlist inválida.'
@@ -308,24 +339,26 @@ export class Room extends DurableObject<Env> {
     for (const p of this.s!.players) p.ready = false
   }
 
-  private async maybeStart(ws: WebSocket) {
-    const s = this.s!
-    const here = this.here()
+  private async maybeStart(gone?: WebSocket) {
+    if (!this.editable() || this.s!.solo) return
+    const here = this.here(gone)
     if (here.length < 2 || !here.every((p) => p.ready)) return
     const error = await this.start()
     if (!error) return
     this.unready()
     this.commit()
-    for (const o of this.ctx.getWebSockets()) if (o !== ws) this.send(o, { t: 'error', msg: error })
-    this.send(ws, { t: 'error', msg: error })
+    this.tell(error, gone)
   }
 
   private async start(): Promise<string | null> {
     if (this.starting) return null
     this.starting = true
     try {
-      const error = await this.build()
-      if (error && this.s!.solo) for (const ws of this.ctx.getWebSockets()) this.send(ws, { t: 'error', msg: error })
+      const error = await this.build().catch((e) => {
+        console.error('build', e)
+        return 'Algo falhou ao sortear as músicas. Tente de novo.'
+      })
+      if (error && this.s!.solo) this.tell(error)
       if (!error) await this.enter(0)
       return error
     } finally {
@@ -336,9 +369,10 @@ export class Room extends DurableObject<Env> {
   /** Draws the whole game up front: tracks, twists and options. */
   private async build(): Promise<string | null> {
     const s = this.s!
-    const mode = MODES[s.settings.mode]
+    const modeId = s.settings.mode
+    const mode = MODES[modeId]
     if (!s.lists.length) return 'Coloque pelo menos uma playlist.'
-    if (mode.rule === 'duel' && new Set(s.lists.map((l) => l.owner)).size < 2)
+    if (mode.rule === 'duel' && !this.here().every((p) => s.lists.some((l) => l.owner === p.n)))
       return 'No Duelo de gostos cada um coloca a própria playlist. Falta a de alguém.'
 
     const want = mode.rule === 'lives' ? SURVIVAL_ROUNDS : s.settings.rounds
@@ -360,7 +394,9 @@ export class Room extends DurableObject<Env> {
       }
     }
     const pool = [...all.values()]
-    if (new Set(pool.map((t) => norm(t.title))).size < 4 || new Set(pool.map((t) => norm(t.artist))).size < 4)
+    const manyArtists = new Set(pool.map((t) => norm(t.artist))).size >= 4
+    if (modeId === 'artista' && !manyArtists) return 'O modo Quem canta? precisa de pelo menos 4 artistas diferentes nas playlists.'
+    if (new Set(pool.map((t) => norm(t.title))).size < 4)
       return 'Achei poucas músicas com trecho nessas playlists. Coloque outra ou tente de novo em alguns segundos.'
 
     // Take turns between playlists so a huge one does not drown the others.
@@ -383,17 +419,18 @@ export class Room extends DurableObject<Env> {
     }
     const count = Math.min(want, drawn.length)
     s.spares = drawn.slice(count)
-    s.rounds = shuffle(drawn.slice(0, count)).map((track) => this.deal(track, twistFor(s.settings.mode), pool))
+    s.rounds = shuffle(drawn.slice(0, count)).map((track) => this.deal(track, twistFor(modeId, manyArtists), pool))
     s.avoid = [...s.avoid, ...s.rounds.map((r) => r.track.vid)].slice(-400)
     s.saboteur = null
     s.curse = null
+    s.tries = 0
     this.preparing.clear()
     for (const p of s.players) Object.assign(p, { score: 0, streak: 0, hits: 0, lives: LIVES, outAt: null, ready: false })
     return null
   }
 
   private deal(track: Track, twist: Twist, pool: Track[]): Round {
-    const round: Round = { track, twist, options: [], correct: 0, preview: null, startAt: 0, endsAt: 0, curse: null, picks: {} }
+    const round: Round = { track, twist, options: [], correct: 0, preview: null, previewAt: 0, startAt: 0, endsAt: 0, curse: null, picks: {} }
     if (twist.ask === 'type') return round
     const key = (t: Track) => norm(twist.ask === 'artist' ? t.artist : t.title)
     const taken = new Set([key(track)])
@@ -418,8 +455,24 @@ export class Room extends DurableObject<Env> {
 
   // ---------- rounds
 
-  private prepare(i: number): Promise<void> {
-    if (!this.preparing.has(i)) this.preparing.set(i, this.doPrepare(i).catch((e) => console.error('prepare', String(e))))
+  /** Resolves to false when Deezer could not be reached, so the round deserves another try. */
+  private prepare(i: number): Promise<boolean> {
+    const round = this.s!.rounds[i]
+    if (round?.preview && Date.now() - round.previewAt > PREVIEW_MS) {
+      round.preview = null
+      this.preparing.delete(i)
+    }
+    if (!this.preparing.has(i)) {
+      const job = this.doPrepare(i).then(
+        () => true,
+        (e) => {
+          console.error('prepare', String(e))
+          this.preparing.delete(i)
+          return false
+        },
+      )
+      this.preparing.set(i, job)
+    }
     return this.preparing.get(i)!
   }
 
@@ -429,13 +482,15 @@ export class Room extends DurableObject<Env> {
     if (!round || round.preview) return
     round.preview = await freshPreview(round.track.dz)
     while (!round.preview && s.spares.length) {
-      const spare = s.spares.shift()!
+      const spare = s.spares[0]!
       const preview = await freshPreview(spare.dz)
+      s.spares = s.spares.filter((t) => t !== spare)
       if (!preview) continue
       const pool = [...s.rounds.map((r) => r.track), ...s.spares]
       Object.assign(round, this.deal(spare, round.twist, pool), { preview })
       if (round.twist.ask !== 'type' && round.options.length < 4) round.preview = null
     }
+    round.previewAt = Date.now()
     this.save()
   }
 
@@ -445,9 +500,19 @@ export class Room extends DurableObject<Env> {
     s.cur = i
     s.loaded = []
     await this.schedule(LOAD_MS + 4000)
-    await this.prepare(i)
-    if (s.phase !== 'load' || s.cur !== i) return
     const round = s.rounds[i]!
+    const reached = await this.prepare(i)
+    if (s.phase !== 'load' || s.cur !== i || s.rounds[i] !== round) return
+    if (!reached) {
+      if (++s.tries < MAX_TRIES) return this.schedule(2500)
+      if (i > 0) return this.finish()
+      s.phase = 'lobby'
+      s.rounds = []
+      s.deadline = 0
+      this.commit()
+      return this.tell('O Deezer, de onde vêm os trechos, não respondeu. Tente de novo daqui a pouco.')
+    }
+    s.tries = 0
     if (!round.preview) {
       // Nothing playable left for this slot: drop it.
       s.rounds.splice(i, 1)
@@ -496,7 +561,7 @@ export class Room extends DurableObject<Env> {
     let pts = 0
     if (choice === round.correct) {
       pts = 500 + Math.round((500 * (1 - ms / span)) / 10) * 10 + Math.min(me.streak, 5) * 50
-      if (MODES[s.settings.mode].rule === 'duel' && !round.track.owners.includes(me.n)) pts *= 2
+      if (MODES[s.settings.mode].rule === 'duel' && s.lists.some((l) => l.owner === me.n) && !round.track.owners.includes(me.n)) pts *= 2
     }
     if (MODES[s.settings.mode].rule === 'bet') pts = choice === round.correct ? pts * bet : bet > 1 ? -300 * bet : 0
     round.picks[me.n] = { i: choice, ms, pts }
@@ -562,7 +627,7 @@ export class Room extends DurableObject<Env> {
   private over() {
     const s = this.s!
     if (MODES[s.settings.mode].rule !== 'lives') return false
-    return s.players.filter((p) => p.outAt === null).length <= (s.players.length > 1 ? 1 : 0)
+    return s.players.filter((p) => p.outAt === null).length <= (s.solo ? 0 : 1)
   }
 
   private async advance() {
@@ -585,7 +650,8 @@ export class Room extends DurableObject<Env> {
     const s = this.s!
     if (Date.now() < s.deadline - 50) return void (await this.ctx.storage.setAlarm(s.deadline))
     if (s.phase === 'load') {
-      if (s.rounds[s.cur]?.preview) await this.go()
+      const round = s.rounds[s.cur]
+      if (round?.preview && Date.now() - round.previewAt < PREVIEW_MS) await this.go()
       else await this.enter(s.cur)
     } else if (s.phase === 'play') await this.reveal()
     else if (s.phase === 'reveal') await this.advance()
@@ -602,7 +668,10 @@ export class Room extends DurableObject<Env> {
     const on = new Set(
       this.ctx
         .getWebSockets()
-        .filter((ws) => ws !== gone && ws.readyState === WebSocket.OPEN)
+        .filter((ws) => {
+          const beat = this.ctx.getWebSocketAutoResponseTimestamp(ws)
+          return ws !== gone && ws.readyState === WebSocket.OPEN && !(beat && Date.now() - beat.getTime() > SILENT_MS)
+        })
         .map((ws) => this.ctx.getTags(ws)[0]),
     )
     return this.s!.players.filter((p) => on.has(p.pid))
@@ -627,6 +696,9 @@ export class Room extends DurableObject<Env> {
     } catch {
       // Socket already closing; its close event handles the rest.
     }
+  }
+  private tell(msg: string, gone?: WebSocket) {
+    for (const ws of this.ctx.getWebSockets()) if (ws !== gone) this.send(ws, { t: 'error', msg })
   }
   private broadcast(gone?: WebSocket) {
     const on = new Set(this.here(gone).map((p) => p.n))
@@ -680,7 +752,7 @@ export class Room extends DurableObject<Env> {
             }),
           }
         : null,
-      next: next?.preview ? { preview: next.preview, cover: next.track.cover } : null,
+      next: next?.preview ? { preview: next.preview } : null,
       history:
         s.phase === 'end'
           ? s.rounds.map((r) => ({ song: song(r.track), correct: r.correct, options: r.options, picks: r.picks }))

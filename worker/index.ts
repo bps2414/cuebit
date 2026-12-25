@@ -1,12 +1,15 @@
-import { ROUND_CHOICES } from '../shared/types.ts'
+import { ROUND_CHOICES, type ListSummary } from '../shared/types.ts'
 import { FEATURED } from '../shared/featured.ts'
-import { cleanSettings } from './room.ts'
+import { cleanSettings, MAX_LISTS } from './room.ts'
 import { parsePlaylistId } from './youtube.ts'
 
 export { Playlist } from './playlist.ts'
 export { Room } from './room.ts'
 
-const LETTERS = 'BCDFGHJKLMNPQRSTVWXZ'
+/** Shared by every visitor this isolate serves, so the home screen does not wake eight objects each time. */
+let featured: { at: number; lists: ListSummary[] } | null = null
+
+const LETTERS = 'BCDFGHJKLNPQRSTVXZ'
 const fail = (error: string, status = 400) => Response.json({ error }, { status })
 
 async function route(req: Request, env: Env): Promise<Response> {
@@ -14,16 +17,22 @@ async function route(req: Request, env: Env): Promise<Response> {
   const path = pathname.split('/').slice(2)
   const at = `${req.method} ${path[0]}/${path.length}`
 
+  const limiter = req.method === 'POST' ? env.LIMITER : env.READS
+  const { success } = await limiter.limit({ key: req.headers.get('cf-connecting-ip') ?? 'local' })
+  if (!success) return fail('Calma aí, muitos pedidos seguidos. Espere um minuto.', 429)
   if (req.method === 'POST') {
-    const { success } = await env.LIMITER.limit({ key: req.headers.get('cf-connecting-ip') ?? 'local' })
-    if (!success) return fail('Calma aí, muitos pedidos seguidos. Espere um minuto.', 429)
     if (Number(req.headers.get('content-length') ?? 0) > 20_000) return fail('Pedido grande demais.', 413)
   }
 
   switch (at) {
     case 'GET featured/1': {
-      const lists = await Promise.all(Object.keys(FEATURED).map((id) => env.PLAYLISTS.getByName(id).load(id)))
-      return Response.json(lists.filter((l) => !('error' in l)))
+      if (!featured || Date.now() - featured.at > 600_000) {
+        const loaded = await Promise.all(Object.keys(FEATURED).map((id) => env.PLAYLISTS.getByName(id).load(id)))
+        const lists = loaded.filter((l): l is ListSummary => !('error' in l))
+        if (lists.length < loaded.length || lists.some((l) => l.pending)) return Response.json(lists)
+        featured = { at: Date.now(), lists }
+      }
+      return Response.json(featured.lists)
     }
     case 'POST playlists/1': {
       const body = (await req.json()) as { url?: unknown }
@@ -43,7 +52,7 @@ async function route(req: Request, env: Env): Promise<Response> {
       const pid = String(body?.pid ?? '')
       if (!/^[\w-]{16,64}$/.test(pid)) return fail('Recarregue a página e tente de novo.')
       const solo = body.solo === true
-      const strings = Array.isArray(body.lists) ? body.lists.map(String).slice(0, 12) : []
+      const strings = Array.isArray(body.lists) ? body.lists.map(String).slice(0, MAX_LISTS) : []
       const avoid = Array.isArray(body.avoid) ? body.avoid.map(String).slice(-200) : []
       const settings = cleanSettings(
         { mode: 'classico', rounds: ROUND_CHOICES[1]!, seconds: 15, sound: 'all' },
@@ -66,7 +75,7 @@ async function route(req: Request, env: Env): Promise<Response> {
         if (req.headers.get('upgrade') !== 'websocket') return fail('Esperava WebSocket.', 426)
         return room.fetch(req)
       }
-      const info = path.length === 2 ? await room.info() : null
+      const info = path.length === 2 ? await room.info(new URL(req.url).searchParams.get('pid') ?? '') : null
       return info ? Response.json(info) : fail('Essa sala não existe ou já fechou.', 404)
     }
   }

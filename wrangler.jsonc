@@ -12,6 +12,9 @@
     ]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room", "Playlist"] }],
-  "ratelimits": [{ "name": "LIMITER", "namespace_id": "7731", "simple": { "limit": 60, "period": 60 } }],
+  "ratelimits": [
+    { "name": "LIMITER", "namespace_id": "7731", "simple": { "limit": 60, "period": 60 } },
+    { "name": "READS", "namespace_id": "7732", "simple": { "limit": 400, "period": 60 } }
+  ],
   "observability": { "enabled": true }
 }

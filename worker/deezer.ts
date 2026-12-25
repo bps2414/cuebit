@@ -98,12 +98,39 @@ export async function match(t: YtTrack): Promise<{ hit: Match | null; calls: num
 
 /** Preview links expire in about 15 minutes, so they are read right before each round. */
 export async function freshPreview(dz: number): Promise<string | null> {
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; ; attempt++) {
     try {
       return (await deezer(`track/${dz}`)).preview || null
-    } catch {
+    } catch (e) {
+      // Null means "this song has no preview"; an outage must not look like that.
+      if (attempt === 2) throw e
       await new Promise((r) => setTimeout(r, 500 * (attempt + 1)))
     }
   }
-  return null
+}
+
+const VERSION_TAG = /\b(live|ao vivo|remix|mix|version|versao|remaster(ed)?|edit|acoustic|acustico|feat|ft|from|deluxe)\b/
+
+/** Every way someone could reasonably write a title, e.g. with, without or only the words in brackets. */
+function titleForms(title: string): string[] {
+  const flat = (s: string) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/[^\p{L}\p{N}]+/gu, '')
+  const inner = [...title.matchAll(/[([]([^)\]]{4,})[)\]]/g)].map((m) => m[1]!).filter((s) => !VERSION_TAG.test(s.toLowerCase()))
+  return [...new Set([norm(title), title, ...title.split(/\s\/\s/).map(norm), ...inner].map(flat))].filter(Boolean)
+}
+
+function distance(a: string, b: string) {
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i)
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i]
+    for (let j = 1; j <= b.length; j++)
+      next[j] = Math.min(row[j]! + 1, next[j - 1]! + 1, row[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1))
+    row = next
+  }
+  return row[b.length]!
+}
+
+/** Forgives typos and accents, not a different song. */
+export function guessMatches(guess: string, title: string) {
+  const guesses = titleForms(guess)
+  return titleForms(title).some((t) => guesses.some((g) => distance(g, t) <= Math.floor(t.length / 6)))
 }
