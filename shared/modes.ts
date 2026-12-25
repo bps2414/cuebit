@@ -132,6 +132,14 @@ export const QUIZZES = {
   intruso: quiz('Séries', 'Intruso no elenco', 'Encontre o único nome que não faz parte do elenco.', 'Conhecer os detalhes'),
   maratona: quiz('Séries', 'Vale uma maratona?', 'Compare estreias e episódios. Preste atenção ao critério da vez.', 'Conhecer os detalhes'),
   cenario: quiz('Séries', 'Onde a turma se encontra?', 'Três detalhes de um cenário entregam a série.', 'Reconhecer a série'),
+  minimapa: quiz('Jogos', 'Minimapa', 'Reconheça o jogo por mapas de pistas ilustrados. A cada etapa, aparecem novas rotas e marcos.', 'Reconhecer de vista'),
+  controle: quiz('Jogos', 'Controle às cegas', 'Experimente as ações e descubra que jogo você está controlando.', 'Explorar o jogo'),
+  capajogo: quiz('Jogos', 'Capa na estante', 'A arte da caixa aparece aos poucos. Descubra qual jogo inspirou a ilustração.', 'Reconhecer de vista'),
+  destinos: quiz('Jogos', 'Onde eu tô?', 'Visite lugares para descobrir o jogo pelas atividades de cada destino.', 'Explorar o jogo'),
+  mochila: quiz('Jogos', 'Mochila perdida', 'Abra os bolsos e descubra de qual jogo vieram os itens.', 'Explorar o jogo'),
+  retrocesso: quiz('Jogos', 'Últimos 10 segundos', 'Volte no tempo, do resultado à primeira jogada, e identifique o jogo.', 'Reconstruir a partida'),
+  manual: quiz('Jogos', 'Manual com defeito', 'Encontre a regra inventada e identifique o jogo. Acerte o título para pontuar.', 'Reconstruir a partida'),
+  profissao: quiz('Jogos', 'Profissão misteriosa', 'Investigue um turno de trabalho e diga em qual jogo você está.', 'Explorar o jogo'),
 } satisfies Record<string, Mode & { category: string }>
 
 export const MODES = { ...MUSIC, ...QUIZZES }

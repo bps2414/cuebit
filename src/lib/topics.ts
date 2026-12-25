@@ -3,6 +3,7 @@ import { categoryOf, MODE_IDS, type ModeId } from '../../shared/modes.ts'
 export const topics: Record<string, { hue: number; path: string }> = {
   Música: { hue: 277, path: 'M9 17V6l11-3v12M9 17a3.5 3 0 1 1-7 0 3.5 3 0 0 1 7 0M20 15a3.5 3 0 1 1-7 0 3.5 3 0 0 1 7 0' },
   Séries: { hue: 174, path: 'M5 5h14q2 0 2 2v9q0 2-2 2H5q-2 0-2-2V7q0-2 2-2Zm3 16h8M10 9l5 2.5-5 2.5Z' },
+  Jogos: { hue: 206, path: 'M7 5h10q3 0 4 6l1 6q0 5-5 1l-2-2H9l-2 2q-5 4-5-1l1-6q1-6 4-6ZM6 10h4M8 8v4m7-1h.1m2.9-2h.1' },
 }
 
 export function topicModes(category: string): ModeId[] {
