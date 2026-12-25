@@ -9,6 +9,7 @@ Proposta para discussão. Hoje só Música é jogável. A primeira mudança a va
 | [Séries](series.md) | Elenco cruzado | Raio-X de temporadas |
 | [Filmes](filmes.md) | Que filme é esse? | Da cena ao cartaz |
 | [Jogos](jogos.md) | Minimapa | Controle às cegas |
+| [Anime](anime.md) | Lei do poder | Intruso dimensional |
 
 ## Um caminho curto para jogar
 
@@ -18,7 +19,9 @@ Proposta para discussão. Hoje só Música é jogável. A primeira mudança a va
 
 No celular, a descrição aparece ao tocar e a ação principal continua ao alcance do polegar. No computador, usar a lateral atual para o resumo. Foco de teclado, toque e mouse dão acesso à mesma explicação. Preservar tipografia, contraste e controles do Cuebit. A identificação de cada categoria usa nome, ícone e uma cor de apoio.
 
-**Sortear** escolhe outro minijogo válido da categoria, inclusive entre os menos expostos. Em casa, antes de escolher sala, sortear apenas os compatíveis com solo. Na sala, incluir os exclusivos dela. Se houver só uma opção viável, desativar o sorteio e explicar o motivo. Sortear muda a seleção, sem iniciar uma partida.
+**Sortear** escolhe outro minijogo válido da categoria, inclusive entre os menos expostos. Na tela inicial, sortear apenas os compatíveis com solo. Na sala, incluir os exclusivos dela. Se houver só uma opção viável, desativar o sorteio e explicar o motivo. Sortear muda a seleção, sem iniciar uma partida.
+
+**Depois da partida**, manter “Jogar de novo” em primeiro lugar e oferecer uma sugestão específica abaixo. Quem terminou Clássico pode ver “Reconhece a mesma playlist só pelas capas?”. Quem acertou pelos frames pode experimentar Da cena ao cartaz. Alternar entre os modos compatíveis ainda pouco explorados no aparelho. Em sala, aceitar a sugestão apenas muda a proposta no lobby e pede nova confirmação. Validar se o grupo escolhe espontaneamente uma segunda brincadeira, sem cadastro nem rastreamento central.
 
 ## Música continua a um toque
 
@@ -39,7 +42,7 @@ O último grupo recebe o aviso “Só em sala” antes do toque. Selecioná-lo m
 - **Pista fixa.** Acerto vale 1.000. **Três pistas.** A primeira abre no início, as demais em 5 e 10 segundos. Acertar vale 1.000, 700 ou 400 conforme a etapa do servidor. Erro ou tempo esgotado vale zero. Empates dividem a posição. Não somar bônus de velocidade ou sequência a essa escala.
 - **Exploração livre.** Quando a pessoa escolhe o que investigar, usar 20 segundos e a mesma escala de 1.000, 700 e 400 pelo número de pistas distintas que ela abriu. Mostrar o próximo valor antes da escolha. Reabrir uma pista é grátis. Guardar o caminho por jogador no servidor. Ninguém paga pela investigação de outra pessoa.
 - As pistas públicas são iguais para todos. Desativar a ajuda extra de Música, sem consumir as dicas de quem joga. Na revelação, destacar a resposta e uma frase explicando o detalhe decisivo. Manter os palpites alheios ocultos até lá.
-- Preparar todas as rodadas antes de começar. Para cada pergunta, comprovar uma única resposta entre quatro opções plausíveis, com nomes distintos em português. Remover remakes ambíguos ou distinguir por ano. Rejeitar pistas que citem a resposta ou uma tradução dela. Evitar repetir a obra-alvo na mesma partida.
+- Preparar todas as rodadas antes de começar. Para cada pergunta, comprovar uma única solução entre as alternativas, com nomes distintos em português. Remover remakes ambíguos ou distinguir por ano. Rejeitar pistas que citem a resposta ou uma tradução dela. Evitar repetir a obra-alvo na mesma partida.
 - Se não houver dez rodadas válidas, oferecer cinco explicitamente. Abaixo de cinco, explicar a indisponibilidade e sugerir outro minijogo. Nunca preencher lacunas com repetições ou trocar de modo silenciosamente.
 
 ## Encaixe na base atual
@@ -53,6 +56,8 @@ O último grupo recebe o aviso “Só em sala” antes do toque. Selecioná-lo m
 | [Resultado](../../src/screens/End.svelte) e chat da sala | Histórico de perguntas com título e explicação próprios. Adaptar a censura do chat a todas as opções e seus nomes alternativos. | Não exigir artista, capa ou link musical. Uma mensagem censurada não denuncia qual opção está certa. |
 
 O servidor guarda gabarito, pistas futuras, fontes e equivalências. Em cada transição, envia só o necessário para desenhar o estado atual. Não distribuir o banco de respostas no aplicativo. Evitar nomes reveladores em URLs, textos alternativos, metadados e pré-carregamento. Usar o relógio da sala para pontuar e recompor a etapa após reconexão.
+
+Os quatro pilotos usam uma resposta simples. Adiar a seleção de pares, ordenação e associação até validar esse fluxo. Nessas variações, enviar a seleção completa em uma confirmação. A sala valida quantidade, índices distintos e prazo antes de calcular acertos parciais. Reenviar a mesma confirmação nunca soma pontos duas vezes.
 
 ## De onde vêm as perguntas
 
