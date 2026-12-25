@@ -1,9 +1,11 @@
 import { DurableObject } from 'cloudflare:workers'
 import { CURSE_IDS, CURSES, LIVES, MODE_IDS, MODES, twistFor, type CurseId, type Twist } from '../shared/modes.ts'
 import {
+  HINTS,
   ROUND_CHOICES,
   SECOND_CHOICES,
   type ClientMsg,
+  type Option,
   type Phase,
   type Pick,
   type PublicList,
@@ -17,7 +19,8 @@ import { freshPreview, guessMatches, norm } from './deezer.ts'
 
 const MAX_PLAYERS = 12
 export const MAX_LISTS = 24
-const IDLE_MS = 45 * 60_000
+/** An empty room waits a day for its people to come back. */
+const IDLE_MS = 24 * 3600_000
 const GRACE_MS = 350
 const LOAD_MS = 8000
 const SURVIVAL_ROUNDS = 60
@@ -37,6 +40,7 @@ interface Player {
   ready: boolean
   lives: number
   outAt: number | null
+  hints?: number
 }
 interface Track extends Song {
   dz: number
@@ -44,7 +48,9 @@ interface Track extends Song {
 interface Round {
   track: Track
   twist: Twist
-  options: { title: string; artist: string }[]
+  options: Option[]
+  /** Options ruled out per player who asked for a hint. */
+  hints?: Record<number, number[]>
   correct: number
   preview: string | null
   previewAt: number
@@ -230,6 +236,16 @@ export class Room extends DurableObject<Env> {
         return this.commit()
       case 'guess':
         return this.guess(ws, me, m.i, String(m.text ?? '').slice(0, 120))
+      case 'hint':
+        return this.hint(me, m.i)
+      case 'lobby':
+        if (s.solo || me.n !== this.host() || s.phase === 'lobby' || s.phase === 'end') return
+        s.phase = 'lobby'
+        s.rounds = []
+        s.deadline = 0
+        this.unready()
+        await this.ctx.storage.setAlarm(Date.now() + IDLE_MS)
+        return this.commit()
       case 'next':
         if (s.phase === 'reveal' && m.i === s.cur && (s.solo || me.n === this.host())) return this.advance()
         return
@@ -425,7 +441,7 @@ export class Room extends DurableObject<Env> {
     s.curse = null
     s.tries = 0
     this.preparing.clear()
-    for (const p of s.players) Object.assign(p, { score: 0, streak: 0, hits: 0, lives: LIVES, outAt: null, ready: false })
+    for (const p of s.players) Object.assign(p, { score: 0, streak: 0, hits: 0, lives: LIVES, outAt: null, ready: false, hints: HINTS })
     return null
   }
 
@@ -435,21 +451,25 @@ export class Room extends DurableObject<Env> {
     const key = (t: Track) => norm(twist.ask === 'artist' ? t.artist : t.title)
     const taken = new Set([key(track)])
     const wrong: Track[] = []
-    const add = (list: Track[], max: number) => {
-      for (const t of list) {
-        if (wrong.length >= max) break
-        if (taken.has(key(t))) continue
+    const artists = new Set([norm(track.artist)])
+    const mixed = shuffle(pool)
+    // Four different artists; one only repeats when the playlists have no one else.
+    for (const repeat of [false, true]) {
+      for (const t of mixed) {
+        if (wrong.length >= 3) break
+        if (taken.has(key(t)) || (!repeat && artists.has(norm(t.artist)))) continue
         taken.add(key(t))
+        artists.add(norm(t.artist))
         wrong.push(t)
       }
     }
-    const mixed = shuffle(pool)
-    // One option by the same artist keeps the voice from giving it away.
-    if (twist.ask === 'song') add(mixed.filter((t) => norm(t.artist) === norm(track.artist)), 1)
-    add(mixed, 3)
     const cards = shuffle([track, ...wrong])
     round.correct = cards.indexOf(track)
-    round.options = cards.map((t) => (twist.ask === 'artist' ? { title: t.artist, artist: '' } : { title: t.title, artist: t.artist }))
+    round.options = cards.map((t) => ({
+      ...(twist.ask === 'artist' ? { title: t.artist, artist: '' } : { title: t.title, artist: t.artist }),
+      // Where the big cover slowly comes into focus, small ones next to the names would answer it.
+      ...(twist.muffle !== 'open' && { cover: t.cover }),
+    }))
     return round
   }
 
@@ -562,6 +582,7 @@ export class Room extends DurableObject<Env> {
     if (choice === round.correct) {
       pts = 500 + Math.round((500 * (1 - ms / span)) / 10) * 10 + Math.min(me.streak, 5) * 50
       if (MODES[s.settings.mode].rule === 'duel' && s.lists.some((l) => l.owner === me.n) && !round.track.owners.includes(me.n)) pts *= 2
+      if (round.hints?.[me.n]) pts = Math.round(pts / 20) * 10
     }
     if (MODES[s.settings.mode].rule === 'bet') pts = choice === round.correct ? pts * bet : bet > 1 ? -300 * bet : 0
     round.picks[me.n] = { i: choice, ms, pts }
@@ -572,7 +593,18 @@ export class Room extends DurableObject<Env> {
   private async answer(me: Player, i: number, choice: number, bet?: number) {
     const round = this.open(me, i)
     if (!round || round.twist.ask === 'type' || !Number.isInteger(choice) || choice < 0 || choice >= round.options.length) return
+    if (round.hints?.[me.n]?.includes(choice)) return
     await this.pick(me, round, choice, bet === 2 || bet === 3 ? bet : 1)
+  }
+
+  private hint(me: Player, i: number) {
+    const round = this.open(me, i)
+    const left = me.hints ?? HINTS
+    if (!round || left <= 0 || round.hints?.[me.n]) return
+    const wrong = round.options.map((_, o) => o).filter((o) => o !== round.correct)
+    round.hints = { ...round.hints, [me.n]: shuffle(wrong).slice(0, 2) }
+    me.hints = left - 1
+    this.commit()
   }
 
   private async guess(ws: WebSocket, me: Player, i: number, text: string) {
@@ -722,6 +754,7 @@ export class Room extends DurableObject<Env> {
       me: me.n,
       host,
       settings: s.settings,
+      hints: me.hints ?? HINTS,
       players: s.players.map((p) => ({
         n: p.n,
         name: p.name,
@@ -740,7 +773,9 @@ export class Room extends DurableObject<Env> {
         ? {
             i: s.cur,
             preview: r.preview,
-            cover: r.track.cover,
+            cover: s.phase === 'reveal' || !r.options[0]?.cover ? r.track.cover : null,
+            cut: r.hints?.[me.n] ?? [],
+            clue: r.twist.ask === 'type' && r.hints?.[me.n] ? clue(r.track) : '',
             twist: r.curse && r.curse.by !== me.n ? { ...r.twist, ...CURSES[r.curse.id].twist } : r.twist,
             curse: r.curse,
             options: r.options,
@@ -760,5 +795,8 @@ export class Room extends DurableObject<Env> {
     }
   }
 }
+
+/** "The Weeknd: B_______ L_____" */
+const clue = (t: Track) => `${t.artist}: ${t.title.replace(/\p{L}+/gu, (w) => [...w][0] + '_'.repeat([...w].length - 1))}`
 
 const song = ({ title, artist, cover, vid, owners }: Track): Song => ({ title, artist, cover, vid, owners })

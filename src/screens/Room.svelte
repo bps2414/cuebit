@@ -5,7 +5,7 @@
   import { unlock } from '../lib/audio.ts'
   import Backdrop from '../lib/Backdrop.svelte'
   import { Game } from '../lib/game.svelte.ts'
-  import { loadName, saveName } from '../lib/store.ts'
+  import { loadName, saveName, saveRoom } from '../lib/store.ts'
   import End from './End.svelte'
   import Lobby from './Lobby.svelte'
   import Round from './Round.svelte'
@@ -37,6 +37,7 @@
   function enter() {
     unlock()
     saveName(name.trim())
+    saveRoom(code)
     game = new Game(code, name.trim())
   }
   async function look() {

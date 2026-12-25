@@ -1,6 +1,7 @@
 import { ROUND_CHOICES, type ListSummary } from '../shared/types.ts'
 import { FEATURED } from '../shared/featured.ts'
 import { cleanSettings, MAX_LISTS } from './room.ts'
+import { parseSpotify } from './spotify.ts'
 import { parsePlaylistId } from './youtube.ts'
 
 export { Playlist } from './playlist.ts'
@@ -36,7 +37,7 @@ async function route(req: Request, env: Env): Promise<Response> {
     }
     case 'POST playlists/1': {
       const body = (await req.json()) as { url?: unknown }
-      const parsed = parsePlaylistId(String(body?.url ?? ''))
+      const parsed = (await parseSpotify(String(body?.url ?? '').slice(0, 500))) ?? parsePlaylistId(String(body?.url ?? '').slice(0, 500))
       if ('error' in parsed) return fail(parsed.error)
       const list = await env.PLAYLISTS.getByName(parsed.id).load(parsed.id)
       return 'error' in list ? fail(list.error, 422) : Response.json(list)

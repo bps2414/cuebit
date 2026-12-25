@@ -21,7 +21,7 @@ export function parsePlaylistId(input: string): { id: string } | { error: string
   if (!id) {
     return /youtu/.test(text)
       ? { error: 'Esse link é de um vídeo só. Abra a playlist e copie o link dela.' }
-      : { error: 'Não achei uma playlist do YouTube nesse link.' }
+      : { error: 'Não achei uma playlist do YouTube ou do Spotify nesse link.' }
   }
   if (/^(LL|LM|WL)$/.test(id)) return { error: 'Curtidas e "Assistir mais tarde" são privadas. Use uma playlist pública ou não listada.' }
   if (/^RD(?!CLAK)/.test(id)) return { error: 'Mix automático muda pra cada pessoa. Use uma playlist salva.' }

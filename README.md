@@ -1,6 +1,6 @@
 # Refrão
 
-Quiz de música com playlists públicas do YouTube, sozinho ou em sala ao vivo. No ar em <https://refrao.xbryangamerjbb18.workers.dev>.
+Quiz de música com playlists públicas do YouTube e do Spotify, sozinho ou em sala ao vivo. No ar em <https://refrao.xbryangamerjbb18.workers.dev>.
 
 - `worker/`: API e WebSocket. `Playlist` (um Durable Object por playlist) guarda as faixas e a prévia correspondente no Deezer; `Room` (um por sala) manda no relógio, nas regras e nos pontos.
 - `shared/modes.ts`: os modos. Cada um combina uma regra (`rule`) com um jeito de tocar e responder (`twist`).
@@ -16,4 +16,4 @@ pnpm run check
 pnpm run deploy
 ```
 
-A leitura do YouTube usa a API interna do YouTube Music, sem chave. Se ela mudar, o conserto fica em `worker/youtube.ts`.
+A leitura das playlists usa caminhos não oficiais, sem chave: a API interna do YouTube Music (`worker/youtube.ts`) e a página de embed do Spotify (`worker/spotify.ts`, até 100 faixas). Se um deles mudar, o conserto fica no arquivo correspondente.

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { renderSVG } from 'uqr'
-  import { coverUrl, songCount, ROUND_CHOICES, SECOND_CHOICES, type ListSummary, type Snapshot } from '../../shared/types.ts'
+  import { coverUrl, listLink, songCount, ROUND_CHOICES, SECOND_CHOICES, type ListSummary, type Snapshot } from '../../shared/types.ts'
   import { MODES } from '../../shared/modes.ts'
   import AddList from '../lib/AddList.svelte'
   import { getFeatured, listName } from '../lib/api.ts'
@@ -102,7 +102,7 @@
                 <span class="strip" aria-hidden="true">
                   {#each l.covers as c}<img src={coverUrl(c, 120)} alt="" width="56" height="56" />{/each}
                 </span>
-                <a href="https://music.youtube.com/playlist?list={l.id}" target="_blank" rel="noreferrer">
+                <a href={listLink(l.id)} target="_blank" rel="noreferrer">
                   {listName(l)}<small class="num">{songCount(l.total)}</small>
                 </a>
                 {#if p.n === snap.me || !p.on}

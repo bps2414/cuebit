@@ -58,6 +58,12 @@ export interface Song {
   vid: string
   owners: number[]
 }
+export interface Option {
+  title: string
+  artist: string
+  /** Absent when the round's own cover is the clue. */
+  cover?: string
+}
 export interface Pick {
   i: number
   ms: number
@@ -66,9 +72,14 @@ export interface Pick {
 export interface PublicRound {
   i: number
   preview: string
-  cover: string
+  /** The song's cover: always there on the reveal, before it only in rounds where it is the clue. */
+  cover: string | null
   twist: Twist
-  options: { title: string; artist: string }[]
+  options: Option[]
+  /** Options this player's hint ruled out. */
+  cut: number[]
+  /** What the hint says when there are no options. */
+  clue: string
   startAt: number
   endsAt: number
   /** Sabotage: who cursed this round and how. */
@@ -80,7 +91,7 @@ export interface PublicRound {
 export interface HistoryItem {
   song: Song
   correct: number
-  options: { title: string; artist: string }[]
+  options: Option[]
   picks: Record<number, Pick>
 }
 export interface Snapshot {
@@ -90,6 +101,8 @@ export interface Snapshot {
   me: number
   host: number
   settings: Settings
+  /** Hints this player still has. */
+  hints: number
   players: PublicPlayer[]
   lists: PublicList[]
   total: number
@@ -104,6 +117,8 @@ export type ClientMsg =
   | { t: 'answer'; i: number; pick: number; bet?: number }
   | { t: 'curse'; i: number; id: CurseId }
   | { t: 'guess'; i: number; text: string }
+  | { t: 'hint'; i: number }
+  | { t: 'lobby' }
   | { t: 'agree'; on: boolean }
   | { t: 'next'; i: number }
   | { t: 'again' }
@@ -112,6 +127,17 @@ export type ClientMsg =
   | { t: 'removeList'; id: string; owner: number }
 
 export type ServerMsg = { t: 'state'; s: Snapshot } | { t: 'pong'; c: number; s: number } | { t: 'wrong'; i: number } | { t: 'error'; msg: string }
+
+export const HINTS = 3
+
+const SPOTIFY_ID = /^spotify-(playlist|album)-(\w+)$/
+export function listLink(id: string) {
+  const m = id.match(SPOTIFY_ID)
+  return m ? `https://open.spotify.com/${m[1]}/${m[2]}` : `https://music.youtube.com/playlist?list=${id}`
+}
+/** Spotify track ids have 22 characters, YouTube ones 11. */
+export const songLink = (vid: string) =>
+  vid.length === 22 ? `https://open.spotify.com/track/${vid}` : `https://music.youtube.com/watch?v=${vid}`
 
 export const songCount = (n: number) => (n === 1 ? '1 música' : `${n} músicas`)
 

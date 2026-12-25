@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { MODES } from '../../shared/modes.ts'
-  import { coverUrl, songCount, type Snapshot } from '../../shared/types.ts'
+  import { coverUrl, songCount, songLink, type Snapshot } from '../../shared/types.ts'
   import FitTitle from '../lib/FitTitle.svelte'
   import type { Game } from '../lib/game.svelte.ts'
   import Icon from '../lib/Icon.svelte'
@@ -133,7 +133,7 @@
       <ol class="songs">
         {#each history as h, i (i)}
           <li>
-            <a href="https://music.youtube.com/watch?v={h.song.vid}" target="_blank" rel="noreferrer">
+            <a href={songLink(h.song.vid)} target="_blank" rel="noreferrer">
               <img src={coverUrl(h.song.cover, 120)} alt="" width="56" height="56" loading="lazy" />
               <span><b>{h.song.title}</b><small>{h.song.artist}</small></span>
             </a>

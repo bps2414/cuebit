@@ -53,10 +53,11 @@ const VERSION = /karaoke|tribute|made famous|instrumental|cover|8.?bit|lullaby/i
 /** Deezer popularity above which a bare title is safely "the" song. */
 const FAMOUS = 550_000
 
-/** What the player reads: no "feat." or "Sped Up" tails. */
+/** What the player reads: no "feat.", "Remaster" or "Sped Up" tails. */
 const tidy = (s: string) =>
   s
     .replace(/\s*[([](feat|ft|part|with|com)\b[^)\]]*[)\]]/gi, '')
+    .replace(/\s*[-–(\[]+\s*(\d{4}\s*)?(digital(ly)?\s*)?remaster(ed)?\b.*$/i, '')
     .replace(/\s*[-–(\[]*\s*\b(sped ?up|speed ?up|slowed)\b.*$/i, '')
     .trim() || s
 

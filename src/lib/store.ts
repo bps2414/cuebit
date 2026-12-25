@@ -30,6 +30,10 @@ export const saveSettings = (s: Partial<Settings>) => write('settings', s)
 export const loadVolume = () => read('volume', 0.7)
 export const saveVolume = (v: number) => write('volume', v)
 
+/** The room to offer a way back to. */
+export const loadRoom = () => read('room', '')
+export const saveRoom = (code: string) => write('room', code)
+
 /** Songs heard lately, so new games draw fresh ones first. */
 export const loadHeard = () => read<string[]>('heard', [])
 export const addHeard = (vids: string[]) => write('heard', [...new Set([...loadHeard(), ...vids])].slice(-150))

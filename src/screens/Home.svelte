@@ -1,9 +1,18 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { MODES } from '../../shared/modes.ts'
-  import { coverUrl, songCount, ROUND_CHOICES, SECOND_CHOICES, type ListDetail, type ListSummary, type Settings } from '../../shared/types.ts'
+  import {
+    coverUrl,
+    songCount,
+    ROUND_CHOICES,
+    SECOND_CHOICES,
+    type ListDetail,
+    type ListSummary,
+    type RoomInfo,
+    type Settings,
+  } from '../../shared/types.ts'
   import AddList from '../lib/AddList.svelte'
-  import { createRoom, getFeatured, getList, getRoom, listName } from '../lib/api.ts'
+  import { createRoom, ApiError, getFeatured, getList, getRoom, listName } from '../lib/api.ts'
   import { unlock } from '../lib/audio.ts'
   import Backdrop from '../lib/Backdrop.svelte'
   import Icon from '../lib/Icon.svelte'
@@ -28,6 +37,7 @@
   let nameField = $state<HTMLInputElement>()
   let removed = $state.raw<{ list: ListSummary; chosen: boolean } | null>(null)
   let removedTimer = 0
+  let open = $state.raw<(RoomInfo & { code: string }) | null>(null)
 
   const all = $derived([...mine, ...featured.filter((f) => !mine.some((m) => m.id === f.id))])
   const picked = $derived(all.filter((l) => chosen.includes(l.id)))
@@ -47,9 +57,25 @@
 
   onMount(() => {
     loadFeatured()
+    void findRoom()
     const timer = setInterval(() => turn++, 6000)
     return () => clearInterval(timer)
   })
+
+  /** Leaving a room does not close it, so the way back stays on this screen. */
+  async function findRoom() {
+    const last = store.loadRoom()
+    if (!last) return
+    try {
+      open = { ...(await getRoom(last)), code: last }
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) store.saveRoom('')
+    }
+  }
+  function comeBack() {
+    unlock()
+    go(`/s/${open!.code}`, true)
+  }
 
   async function loadFeatured() {
     featuredState = 'loading'
@@ -162,11 +188,29 @@
     </div>
     <div class="intro">
       <h1>Refrão</h1>
-      <p>Coloque sua playlist do YouTube e adivinhe as músicas pelo trecho. Sozinho ou contra quem acha que conhece mais.</p>
+      <p>Coloque sua playlist do YouTube ou do Spotify e adivinhe as músicas pelo trecho. Sozinho ou contra quem acha que conhece mais.</p>
     </div>
   </header>
 
   <main>
+    {#if open}
+      <section class="back">
+        <p>
+          {#if open.solo}<b>Sua partida parou no meio.</b>
+          {:else}<b>A sala {open.code} continua aberta.</b>
+            {open.players.length ? `${new Intl.ListFormat('pt-BR').format(open.players)} ${open.players.length > 1 ? 'estão' : 'está'} lá.` : 'As playlists estão guardadas.'}{/if}
+        </p>
+        <button class="btn main" onclick={comeBack}>{open.solo ? 'Continuar' : 'Voltar pra sala'}</button>
+        <button
+          class="icon-btn"
+          aria-label="Esquecer essa sala"
+          onclick={() => {
+            store.saveRoom('')
+            open = null
+          }}><Icon name="x" size={20} /></button
+        >
+      </section>
+    {/if}
     <section>
       <h2>Playlists</h2>
       <AddList onadd={add} />
@@ -338,6 +382,22 @@
   }
   main > :global(section) {
     min-width: 0;
+  }
+  .back {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 10px 14px 20px;
+    border-radius: 24px;
+    background: rgb(0 0 0 / 0.34);
+  }
+  .back p {
+    flex: 1 1 180px;
+  }
+  .back b {
+    display: block;
+    font-weight: 700;
   }
   .shelf {
     display: grid;

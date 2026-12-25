@@ -30,8 +30,8 @@
       type="text"
       inputmode="url"
       autocomplete="off"
-      placeholder="Cole o link da playlist"
-      aria-label="Link da playlist do YouTube"
+      placeholder="Link do YouTube ou Spotify"
+      aria-label="Link da playlist do YouTube ou do Spotify"
       onpaste={() => setTimeout(add)}
     />
     <button class="btn" disabled={busy || !url.trim()}>

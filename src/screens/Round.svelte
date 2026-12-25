@@ -54,6 +54,7 @@
   let text = $state('')
   let shake = $state(false)
   let field = $state<HTMLInputElement>()
+  let menu = $state<HTMLDialogElement>()
   let art = $state<HTMLElement>()
 
   const roundIndex = $derived(r.i)
@@ -75,7 +76,7 @@
   })
 
   function pick(i: number) {
-    if (snap.phase !== 'play' || !started || locked || out || i >= r.options.length) return
+    if (snap.phase !== 'play' || !started || locked || out || i >= r.options.length || r.cut.includes(i)) return
     game.send({ t: 'answer', i: r.i, pick: i, bet })
   }
   function keys(e: KeyboardEvent) {
@@ -106,16 +107,19 @@
 
 <div class={['round', { reveal: !!answer }]}>
   <div class="stage" aria-hidden="true">
-    {#key r.cover}
+    {#key `${r.i} ${r.preview}`}
       <div class="art" bind:this={art}>
-        <img class="hint" src={coverUrl(r.cover, 120)} alt="" />
-        {#if answer}<img class="sharp" src={coverUrl(r.cover, 1000)} alt="" />{/if}
+        {#if r.options[0]?.cover}
+          <!-- All four covers melted together: colour for the screen, no clue about which one it is. -->
+          <div class="mix">{#each r.options as o}<img src={coverUrl(o.cover!, 120)} alt="" />{/each}</div>
+        {:else if r.cover}<img class="hint" src={coverUrl(r.cover, 120)} alt="" />{/if}
+        {#if answer && r.cover}<img class="sharp" src={coverUrl(r.cover, 1000)} alt="" />{/if}
       </div>
     {/key}
   </div>
 
   <header>
-    <button class="icon-btn" onclick={() => go('/')} aria-label="Sair da partida"><Icon name="x" /></button>
+    <button class="icon-btn" onclick={() => (snap.solo ? go('/') : menu?.showModal())} aria-label="Sair da partida"><Icon name="x" /></button>
     <p class="num">
       {#if mode.rule === 'lives'}Música {r.i + 1}{:else}{r.i + 1} de {snap.total}{/if}
     </p>
@@ -229,12 +233,20 @@
         {/if}
         <div class={['options', { waiting: !started }]}>
           {#each r.options as o, i (i)}
-            <button class={['option', { chosen: r.myPick === i }]} disabled={!started || locked || out} onclick={() => pick(i)}>
+            <button class={['option', { chosen: r.myPick === i, cut: r.cut.includes(i) }]} disabled={!started || locked || out || r.cut.includes(i)} onclick={() => pick(i)}>
+              {#if o.cover}<img src={coverUrl(o.cover, 120)} alt="" width="52" height="52" />{/if}
               <kbd>{i + 1}</kbd>
               <span><b>{o.title}</b>{#if o.artist}<small>{o.artist}</small>{/if}</span>
             </button>
           {/each}
         </div>
+      {/if}
+      {#if r.clue}<p class="clue">{r.clue}</p>
+      {:else if !out && !locked && started && !r.cut.length && snap.hints > 0}
+        <button class="help" onclick={() => game.send({ t: 'hint', i: r.i })}>
+          <b>{r.twist.ask === 'type' ? 'Dica: artista e iniciais' : 'Dica: tirar duas erradas'}</b>
+          <span class="num">vale metade, {snap.hints === 1 ? 'resta 1' : `restam ${snap.hints}`}</span>
+        </button>
       {/if}
       {#if !snap.solo}
         <ul class="answered" aria-label="Quem já respondeu">
@@ -245,6 +257,18 @@
       {/if}
     {/if}
   </main>
+
+  <dialog bind:this={menu} aria-label="Sair da partida" onclick={(e) => e.target === menu && menu?.close()}>
+    <div>
+      <h2>Sala {snap.code}</h2>
+      <p>Se você sair, a sala continua aberta e dá pra voltar pela tela inicial.</p>
+      <button class="btn main" onclick={() => menu?.close()}>Continuar jogando</button>
+      {#if snap.host === snap.me}
+        <button class="btn" onclick={() => game.send({ t: 'lobby' })}>Parar e levar todos pra sala</button>
+      {/if}
+      <button class="btn" onclick={() => go('/')}>Sair</button>
+    </div>
+  </dialog>
 
   {#if !hears}
     <p class="speaker"><Icon name="sound" size={18} />O som sai no aparelho de {nameOf(snap.host)}</p>
@@ -277,6 +301,19 @@
     from {
       opacity: 0;
     }
+  }
+  .mix {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    grid-template: 1fr 1fr / 1fr 1fr;
+    filter: blur(44px) saturate(1.25);
+    transform: scale(1.15);
+  }
+  .art .mix img {
+    position: static;
+    min-width: 0;
+    min-height: 0;
   }
   .art img {
     position: absolute;
@@ -430,7 +467,62 @@
     background: #fff;
     color: var(--ink);
   }
+  .option img {
+    flex: none;
+    margin-left: -8px;
+    border-radius: 10px;
+  }
+  .option.cut {
+    opacity: 0.22;
+    text-decoration: line-through;
+  }
+  .help {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 10px;
+    align-items: center;
+    min-height: 44px;
+    margin-top: 10px;
+    padding: 0 4px;
+  }
+  .help b {
+    font-weight: 700;
+    text-decoration: underline;
+    text-underline-offset: 0.22em;
+  }
+  .help span {
+    color: var(--soft);
+  }
+  .clue {
+    margin: 14px 4px 0;
+    font-size: 1.25rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    overflow-wrap: anywhere;
+  }
+  dialog {
+    width: min(420px, calc(100vw - 32px));
+    padding: 0;
+    border: 0;
+    border-radius: 28px;
+    background: #221e29;
+    color: #fff;
+    box-shadow: 0 30px 80px -20px rgb(0 0 0 / 0.8);
+  }
+  dialog::backdrop {
+    background: rgb(16 14 20 / 0.7);
+  }
+  dialog div {
+    display: grid;
+    gap: 10px;
+    padding: 24px;
+  }
+  dialog p {
+    margin-bottom: 10px;
+    color: var(--soft);
+  }
   .option span {
+    flex: 1;
     min-width: 0;
   }
   .option b,
