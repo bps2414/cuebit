@@ -1,0 +1,175 @@
+import type { ClientMsg, ServerMsg, Snapshot } from '../../shared/types.ts'
+import * as audio from './audio.ts'
+import { playerId } from './store.ts'
+
+/** Mirrors a room: the server owns the rules, this keeps the snapshot, the clock and the music in step. */
+export class Game {
+  snap = $state.raw<Snapshot | null>(null)
+  status = $state<'connecting' | 'open' | 'lost' | 'closed'>('connecting')
+  notice = $state('')
+  /** Bumped on every wrong typed guess, so the field can react. */
+  misses = $state(0)
+  /** Server time, refreshed every frame while a round is on screen. */
+  now = $state(Date.now())
+  silent = $state(false)
+
+  private ws: WebSocket | null = null
+  private offset = 0
+  private bestTrip = Infinity
+  private retries = 0
+  private playing = ''
+  private readied = ''
+  private frame = 0
+  private noticeTimer = 0
+  private retryTimer = 0
+  private lastSecond = 0
+  private dead = false
+  private offAudio: () => void
+
+  constructor(
+    readonly code: string,
+    private name: string,
+  ) {
+    this.offAudio = audio.onAudioState(() => {
+      this.silent = !audio.isRunning()
+      if (audio.isRunning()) {
+        this.playing = ''
+        this.syncMusic()
+      }
+    })
+    this.silent = !audio.isRunning()
+    this.connect()
+    this.loop()
+  }
+
+  private connect() {
+    const url = new URL(`/api/rooms/${this.code}/ws`, location.href)
+    url.protocol = url.protocol.replace('http', 'ws')
+    url.searchParams.set('pid', playerId)
+    url.searchParams.set('name', this.name)
+    const ws = new WebSocket(url)
+    this.ws = ws
+    ws.onopen = () => {
+      this.status = 'open'
+      this.retries = 0
+      this.bestTrip = Infinity
+      this.readied = ''
+      for (let i = 0; i < 5; i++) setTimeout(() => this.send({ t: 'ping', c: performance.now() }), i * 180)
+    }
+    ws.onmessage = (e) => this.receive(JSON.parse(e.data))
+    ws.onclose = (e) => {
+      if (this.dead || ws !== this.ws) return
+      if (e.code === 4001 || e.code === 4003) {
+        this.status = 'closed'
+        this.notice = e.reason
+        audio.stop()
+        return
+      }
+      if (++this.retries > 8) {
+        this.status = 'closed'
+        this.notice = 'A conexão com a sala caiu.'
+        audio.stop()
+        return
+      }
+      this.status = this.snap ? 'lost' : 'connecting'
+      this.retryTimer = window.setTimeout(() => this.connect(), Math.min(4000, 300 * 2 ** this.retries))
+    }
+  }
+
+  send(msg: ClientMsg) {
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg))
+  }
+
+  say(text: string) {
+    this.notice = text
+    clearTimeout(this.noticeTimer)
+    this.noticeTimer = window.setTimeout(() => (this.notice = ''), 5000)
+  }
+
+  private receive(msg: ServerMsg) {
+    if (msg.t === 'pong') {
+      const trip = performance.now() - msg.c
+      if (trip < this.bestTrip) {
+        this.bestTrip = trip
+        this.offset = msg.s + trip / 2 - Date.now()
+      }
+      return
+    }
+    if (msg.t === 'error') return this.say(msg.msg)
+    if (msg.t === 'wrong') {
+      this.misses++
+      audio.sounds.wrong()
+      return
+    }
+    const before = this.snap
+    const s = msg.s
+    this.now = Date.now() + this.offset
+    this.snap = s
+    if (s.phase === 'reveal' && before?.phase === 'play') {
+      if (s.round?.answer?.picks[s.me]?.i === s.round?.answer?.correct) audio.sounds.right()
+      else audio.sounds.wrong()
+    }
+    if (s.next && this.hears(s)) void audio.preload(s.next.preview)
+    this.syncMusic()
+  }
+
+  private hears(s: Snapshot) {
+    return s.settings.sound === 'all' || s.solo || s.host === s.me
+  }
+
+  private syncMusic() {
+    const s = this.snap
+    const r = s?.round
+    if (!s || !r) {
+      if (this.playing) audio.stop(0.8)
+      this.playing = ''
+      return
+    }
+    const key = `${r.i}:${r.preview}`
+    if (s.phase === 'load') {
+      if (this.playing) audio.stop(0.5)
+      this.playing = ''
+      if (this.readied === key) return
+      this.readied = key
+      const ready = () => this.send({ t: 'ready', i: r.i })
+      if (this.hears(s)) void audio.preload(r.preview).then(ready)
+      else ready()
+      return
+    }
+    if (!this.hears(s)) return
+    const twisted = r.twist.reverse || r.twist.rate !== 1 || r.twist.clip > 0 || r.twist.muffle !== 'none'
+    // On the reveal a distorted round plays again, now as it really sounds.
+    const want = s.phase === 'reveal' && twisted ? `${key}:clean` : key
+    if (this.playing === want) return
+    this.playing = want
+    const span = (r.endsAt - r.startAt) / 1000
+    if (want === key) void audio.play(r.preview, r.twist, () => (Date.now() + this.offset - r.startAt) / 1000, span)
+    else {
+      const from = Date.now()
+      void audio.play(r.preview, null, () => (Date.now() - from) / 1000, span)
+    }
+  }
+
+  private loop = () => {
+    this.frame = requestAnimationFrame(this.loop)
+    const s = this.snap
+    if (!s?.round || (s.phase !== 'play' && s.phase !== 'reveal')) return
+    this.now = Date.now() + this.offset
+    if (s.phase === 'play') {
+      const left = Math.ceil((s.round.startAt - this.now) / 1000)
+      if (left !== this.lastSecond) {
+        if (left > 0 && left <= 3 && s.round.i === 0) audio.sounds.tick()
+        this.lastSecond = left
+      }
+    }
+  }
+
+  leave() {
+    this.dead = true
+    cancelAnimationFrame(this.frame)
+    clearTimeout(this.retryTimer)
+    this.offAudio()
+    audio.stop()
+    this.ws?.close(1000)
+  }
+}

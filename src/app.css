@@ -1,0 +1,176 @@
+:root {
+  --ink: #100e14;
+  --text: #fff;
+  --soft: rgb(255 255 255 / 0.76);
+  --line: rgb(255 255 255 / 0.18);
+  --fill: rgb(255 255 255 / 0.1);
+  --fill-up: rgb(255 255 255 / 0.17);
+  --right: #93f2ae;
+  --wrong: #ff9c8c;
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --pad: clamp(20px, 5vw, 48px);
+  color-scheme: dark;
+  accent-color: #fff;
+}
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html {
+  background: var(--ink);
+  -webkit-text-size-adjust: 100%;
+  scrollbar-color: rgb(255 255 255 / 0.28) transparent;
+}
+body {
+  margin: 0;
+  min-height: 100svh;
+  color: var(--text);
+  font: 450 1rem/1.45 'Archivo Variable', system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+h1,
+h2,
+h3,
+p,
+ul,
+ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+h2 {
+  font-size: 1.375rem;
+  font-weight: 750;
+  line-height: 1.15;
+  letter-spacing: -0.015em;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+button {
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+  text-align: inherit;
+  touch-action: manipulation;
+}
+button:disabled {
+  cursor: default;
+}
+a {
+  color: inherit;
+  text-underline-offset: 0.2em;
+  text-decoration-thickness: 1px;
+}
+img {
+  display: block;
+}
+::selection {
+  background: #fff;
+  color: var(--ink);
+}
+:focus-visible {
+  outline: 2.5px solid #fff;
+  outline-offset: 3px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55em;
+  min-height: 54px;
+  padding: 0 1.5em;
+  border-radius: 27px;
+  background: var(--fill-up);
+  font-weight: 700;
+  font-size: 1.0625rem;
+  white-space: nowrap;
+  transition:
+    transform 0.25s var(--ease),
+    background-color 0.2s,
+    opacity 0.2s;
+}
+.btn:hover:not(:disabled) {
+  background: rgb(255 255 255 / 0.25);
+}
+.btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.btn.main {
+  background: #fff;
+  color: var(--ink);
+}
+.btn.main:hover:not(:disabled) {
+  background: #e9e6ee;
+}
+.btn:disabled {
+  opacity: 0.5;
+}
+.icon-btn {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+}
+.icon-btn:hover {
+  background: var(--fill-up);
+}
+.field {
+  display: flex;
+  gap: 6px;
+  padding: 5px;
+  border-radius: 27px;
+  background: rgb(0 0 0 / 0.32);
+  border: 1px solid var(--line);
+  transition: border-color 0.2s;
+}
+.field:focus-within {
+  border-color: #fff;
+}
+.field input {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0 6px 0 16px;
+  border: 0;
+  outline: 0;
+  background: none;
+  /* 16px or more keeps iOS from zooming in */
+  font-size: 1.0625rem;
+  caret-color: #fff;
+}
+.field input::placeholder {
+  color: rgb(255 255 255 / 0.7);
+  opacity: 1;
+}
+.field .btn {
+  min-height: 44px;
+  padding: 0 1.2em;
+  font-size: 1rem;
+}
+.num {
+  font-variant-numeric: tabular-nums;
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

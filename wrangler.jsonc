@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "refrao",
+  "main": "worker/index.ts",
+  "account_id": "160b7ae3dc3ea1b26147f23ac277e6af",
+  "compatibility_date": "2026-12-15",
+  "assets": { "directory": "./dist", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*"] },
+  "durable_objects": {
+    "bindings": [
+      { "name": "ROOMS", "class_name": "Room" },
+      { "name": "PLAYLISTS", "class_name": "Playlist" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room", "Playlist"] }],
+  "ratelimits": [{ "name": "LIMITER", "namespace_id": "7731", "simple": { "limit": 60, "period": 60 } }],
+  "observability": { "enabled": true }
+}

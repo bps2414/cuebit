@@ -1,0 +1,43 @@
+import type { ListSummary, Settings } from '../../shared/types.ts'
+
+const read = <T>(key: string, fallback: T): T => {
+  try {
+    return JSON.parse(localStorage.getItem(`refrao:${key}`) ?? 'null') ?? fallback
+  } catch {
+    return fallback
+  }
+}
+const write = (key: string, value: unknown) => {
+  try {
+    localStorage.setItem(`refrao:${key}`, JSON.stringify(value))
+  } catch {
+    // Private mode or full storage: the game still works, it just forgets.
+  }
+}
+
+let pid = read('pid', '')
+if (!pid) write('pid', (pid = crypto.randomUUID()))
+export const playerId = pid
+
+export const loadName = () => read('name', '')
+export const saveName = (name: string) => write('name', name)
+export const loadLists = () => read<ListSummary[]>('lists', [])
+export const saveLists = (lists: ListSummary[]) => write('lists', lists)
+export const loadChosen = () => read<string[]>('chosen', [])
+export const saveChosen = (ids: string[]) => write('chosen', ids)
+export const loadSettings = () => read<Partial<Settings>>('settings', {})
+export const saveSettings = (s: Partial<Settings>) => write('settings', s)
+export const loadVolume = () => read('volume', 0.7)
+export const saveVolume = (v: number) => write('volume', v)
+
+/** Songs heard lately, so new games draw fresh ones first. */
+export const loadHeard = () => read<string[]>('heard', [])
+export const addHeard = (vids: string[]) => write('heard', [...new Set([...loadHeard(), ...vids])].slice(-150))
+
+/** Returns the previous best and stores the new one when it is higher. */
+export function updateRecord(s: Settings, score: number): number {
+  const key = `record:${s.mode}:${s.rounds}:${s.seconds}`
+  const best = read(key, 0)
+  if (score > best) write(key, score)
+  return best
+}

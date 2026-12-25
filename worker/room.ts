@@ -1,0 +1,692 @@
+import { DurableObject } from 'cloudflare:workers'
+import { CURSE_IDS, CURSES, LIVES, MODE_IDS, MODES, twistFor, type CurseId, type Twist } from '../shared/modes.ts'
+import {
+  ROUND_CHOICES,
+  SECOND_CHOICES,
+  type ClientMsg,
+  type Phase,
+  type Pick,
+  type PublicList,
+  type ServerMsg,
+  type Settings,
+  type Snapshot,
+  type Song,
+} from '../shared/types.ts'
+import { freshPreview, norm } from './deezer.ts'
+
+const MAX_PLAYERS = 12
+const MAX_LISTS = 24
+const IDLE_MS = 45 * 60_000
+const GRACE_MS = 350
+const LOAD_MS = 8000
+const SURVIVAL_ROUNDS = 60
+
+interface Player {
+  n: number
+  pid: string
+  name: string
+  score: number
+  streak: number
+  hits: number
+  ready: boolean
+  lives: number
+  outAt: number | null
+}
+interface Track extends Song {
+  dz: number
+}
+interface Round {
+  track: Track
+  twist: Twist
+  options: { title: string; artist: string }[]
+  correct: number
+  preview: string | null
+  startAt: number
+  endsAt: number
+  curse: { by: number; id: CurseId } | null
+  picks: Record<number, Pick>
+}
+interface State {
+  code: string
+  solo: boolean
+  creator: string
+  phase: Phase
+  settings: Settings
+  players: Player[]
+  lists: PublicList[]
+  rounds: Round[]
+  spares: Track[]
+  avoid: string[]
+  cur: number
+  loaded: number[]
+  /** When the current phase ends on its own; 0 when nothing is scheduled. */
+  deadline: number
+  /** Last activity, used to discard abandoned rooms. */
+  seen: number
+  /** Sabotage: who picks the next curse, and the choice so far. */
+  saboteur: number | null
+  curse: CurseId | null
+}
+export interface CreateRoom {
+  code: string
+  solo: boolean
+  pid: string
+  lists: string[]
+  settings: Settings
+  avoid: string[]
+}
+
+const shuffle = <T>(list: T[]): T[] => {
+  const a = [...list]
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    ;[a[i], a[j]] = [a[j]!, a[i]!]
+  }
+  return a
+}
+
+export function cleanSettings(base: Settings, input: Partial<Settings> | undefined, solo: boolean): Settings {
+  const s = { ...base }
+  if (input?.mode && MODE_IDS.includes(input.mode) && (!solo || MODES[input.mode].solo)) s.mode = input.mode
+  if (ROUND_CHOICES.includes(input?.rounds as number)) s.rounds = input!.rounds!
+  if (SECOND_CHOICES.includes(input?.seconds as number)) s.seconds = input!.seconds!
+  if (input?.sound === 'all' || input?.sound === 'host') s.sound = input.sound
+  return s
+}
+
+function distance(a: string, b: string) {
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i)
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i]
+    for (let j = 1; j <= b.length; j++)
+      next[j] = Math.min(row[j]! + 1, next[j - 1]! + 1, row[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1))
+    row = next
+  }
+  return row[b.length]!
+}
+
+/** Forgives typos and accents, not a different song. */
+export function guessMatches(guess: string, title: string) {
+  const g = norm(guess).replace(/ /g, '')
+  const t = norm(title).replace(/ /g, '')
+  return !!g && distance(g, t) <= Math.floor(t.length / 6)
+}
+
+export class Room extends DurableObject<Env> {
+  private s = this.ctx.storage.kv.get<State>('s')
+  private preparing = new Map<number, Promise<void>>()
+  private starting = false
+
+  // ---------- entry points
+
+  async create(input: CreateRoom): Promise<boolean> {
+    if (this.s) return false
+    this.s = {
+      code: input.code,
+      solo: input.solo,
+      creator: input.pid,
+      phase: 'lobby',
+      settings: input.settings,
+      players: [],
+      lists: [],
+      rounds: [],
+      spares: [],
+      avoid: input.avoid,
+      cur: 0,
+      loaded: [],
+      deadline: 0,
+      seen: Date.now(),
+      saboteur: null,
+      curse: null,
+    }
+    for (const id of input.lists) await this.addList(1, id)
+    this.save()
+    await this.ctx.storage.setAlarm(Date.now() + IDLE_MS)
+    return true
+  }
+
+  info() {
+    return this.s ? { solo: this.s.solo, players: this.s.players.map((p) => p.name) } : null
+  }
+
+  async fetch(req: Request): Promise<Response> {
+    const s = this.s
+    if (!s) return new Response('Sala não existe', { status: 404 })
+    const url = new URL(req.url)
+    const pid = url.searchParams.get('pid') ?? ''
+    const name = (url.searchParams.get('name') ?? '').trim().slice(0, 16) || 'Alguém'
+    if (!/^[\w-]{16,64}$/.test(pid)) return new Response('pid inválido', { status: 400 })
+
+    const [client, server] = Object.values(new WebSocketPair()) as [WebSocket, WebSocket]
+    let player = s.players.find((p) => p.pid === pid)
+    const refusal = player
+      ? null
+      : s.solo && pid !== s.creator
+        ? 'Essa partida é solo.'
+        : s.players.length >= MAX_PLAYERS
+          ? 'A sala está cheia.'
+          : null
+    if (refusal) {
+      server.accept()
+      server.close(4003, refusal)
+      return new Response(null, { status: 101, webSocket: client })
+    }
+    for (const old of this.ctx.getWebSockets(pid)) old.close(4001, 'Aberto em outra aba')
+    this.ctx.acceptWebSocket(server, [pid])
+    if (player) player.name = name
+    else {
+      // The creator's playlists are stored under owner 1 before anyone connects.
+      const taken = new Set([1, ...s.players.map((p) => p.n)])
+      let n = 1
+      if (pid !== s.creator) while (taken.has(n)) n++
+      player = { n, pid, name, score: 0, streak: 0, hits: 0, ready: false, lives: LIVES, outAt: s.phase === 'lobby' ? null : s.cur }
+      // Whoever arrives mid-game plays along, except in survival.
+      if (MODES[s.settings.mode].rule !== 'lives') player.outAt = null
+      s.players.push(player)
+      if (s.phase === 'lobby') this.unready()
+    }
+    this.commit()
+    if (s.solo && s.phase === 'lobby') this.ctx.waitUntil(this.start())
+    else if (s.deadline && Date.now() > s.deadline) this.ctx.waitUntil(this.tick())
+    return new Response(null, { status: 101, webSocket: client })
+  }
+
+  async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
+    const s = this.s
+    if (!s || typeof raw !== 'string' || raw.length > 2000) return
+    let m: ClientMsg
+    try {
+      m = JSON.parse(raw)
+    } catch {
+      return
+    }
+    if (m?.t === 'ping') return this.send(ws, { t: 'pong', c: m.c, s: Date.now() })
+    const pid = this.ctx.getTags(ws)[0]
+    const me = s.players.find((p) => p.pid === pid)
+    if (!me) return
+    switch (m?.t) {
+      case 'ready':
+        if (s.phase !== 'load' || m.i !== s.cur || s.loaded.includes(me.n)) return
+        s.loaded.push(me.n)
+        this.save()
+        return this.maybeGo()
+      case 'answer':
+        return this.answer(me, m.i, m.pick, m.bet)
+      case 'curse':
+        if (s.phase !== 'reveal' || m.i !== s.cur || s.saboteur !== me.n || !CURSE_IDS.includes(m.id)) return
+        s.curse = m.id
+        return this.commit()
+      case 'guess':
+        return this.guess(ws, me, m.i, String(m.text ?? '').slice(0, 120))
+      case 'next':
+        if (s.phase === 'reveal' && m.i === s.cur && (s.solo || me.n === this.host())) return this.advance()
+        return
+      case 'agree':
+        if (s.phase !== 'lobby' || s.solo) return
+        me.ready = !!m.on
+        this.commit()
+        return this.maybeStart(ws)
+      case 'settings':
+        if (s.phase !== 'lobby') return
+        s.settings = cleanSettings(s.settings, m.settings, s.solo)
+        this.unready()
+        return this.commit()
+      case 'addList': {
+        if (s.phase !== 'lobby') return
+        const error = await this.addList(me.n, String(m.id))
+        if (error) return this.send(ws, { t: 'error', msg: error })
+        this.unready()
+        return this.commit()
+      }
+      case 'removeList':
+        if (s.phase !== 'lobby') return
+        s.lists = s.lists.filter((l) => !(l.id === m.id && l.owner === me.n))
+        this.unready()
+        return this.commit()
+      case 'again':
+        if (s.phase !== 'end') return
+        if (s.solo) return void (await this.start())
+        s.phase = 'lobby'
+        s.rounds = []
+        this.unready()
+        return this.commit()
+    }
+  }
+
+  async webSocketClose(ws: WebSocket) {
+    await this.left(ws)
+  }
+  async webSocketError(ws: WebSocket) {
+    await this.left(ws)
+  }
+
+  private async left(ws: WebSocket) {
+    const s = this.s
+    if (!s) return
+    const pid = this.ctx.getTags(ws)[0]!
+    if (this.ctx.getWebSockets(pid).some((o) => o !== ws && o.readyState === WebSocket.OPEN)) return
+    if (s.phase === 'lobby' && !s.solo) {
+      const p = s.players.find((p) => p.pid === pid)
+      if (p) p.ready = false
+      this.save()
+    }
+    this.broadcast(ws)
+    // Do not keep the others waiting for someone who left.
+    if (s.phase === 'load') await this.maybeGo(ws)
+    else if (s.phase === 'play') await this.maybeReveal(ws)
+  }
+
+  async alarm() {
+    const s = this.s
+    if (!s) return
+    if (!this.ctx.getWebSockets().length) {
+      if (Date.now() - s.seen >= IDLE_MS - 5000) {
+        this.s = undefined
+        await this.ctx.storage.deleteAll()
+      } else await this.ctx.storage.setAlarm(s.seen + IDLE_MS)
+      return
+    }
+    if (s.deadline) await this.tick()
+    else await this.ctx.storage.setAlarm(Date.now() + IDLE_MS)
+  }
+
+  // ---------- lobby
+
+  private async addList(owner: number, id: string): Promise<string | null> {
+    const s = this.s!
+    if (!/^[\w-]{12,60}$/.test(id)) return 'Playlist inválida.'
+    if (s.lists.length >= MAX_LISTS) return 'A sala já tem playlists demais.'
+    const has = () => s.lists.some((l) => l.id === id && l.owner === owner)
+    if (has()) return null
+    const sum = await this.env.PLAYLISTS.getByName(id).summary()
+    if (!sum) return 'Essa playlist ainda não foi carregada.'
+    if (!has()) s.lists.push({ id, title: sum.title, total: sum.total, covers: sum.covers, owner })
+    return null
+  }
+
+  private unready() {
+    for (const p of this.s!.players) p.ready = false
+  }
+
+  private async maybeStart(ws: WebSocket) {
+    const s = this.s!
+    const here = this.here()
+    if (here.length < 2 || !here.every((p) => p.ready)) return
+    const error = await this.start()
+    if (!error) return
+    this.unready()
+    this.commit()
+    for (const o of this.ctx.getWebSockets()) if (o !== ws) this.send(o, { t: 'error', msg: error })
+    this.send(ws, { t: 'error', msg: error })
+  }
+
+  private async start(): Promise<string | null> {
+    if (this.starting) return null
+    this.starting = true
+    try {
+      const error = await this.build()
+      if (error && this.s!.solo) for (const ws of this.ctx.getWebSockets()) this.send(ws, { t: 'error', msg: error })
+      if (!error) await this.enter(0)
+      return error
+    } finally {
+      this.starting = false
+    }
+  }
+
+  /** Draws the whole game up front: tracks, twists and options. */
+  private async build(): Promise<string | null> {
+    const s = this.s!
+    const mode = MODES[s.settings.mode]
+    if (!s.lists.length) return 'Coloque pelo menos uma playlist.'
+    if (mode.rule === 'duel' && new Set(s.lists.map((l) => l.owner)).size < 2)
+      return 'No Duelo de gostos cada um coloca a própria playlist. Falta a de alguém.'
+
+    const want = mode.rule === 'lives' ? SURVIVAL_ROUNDS : s.settings.rounds
+    const ids = [...new Set(s.lists.map((l) => l.id))]
+    const pools = new Map(await Promise.all(ids.map(async (id) => [id, await this.env.PLAYLISTS.getByName(id).pool(want + 8)] as const)))
+
+    // The same song can sit in several playlists; keep one entry that remembers every owner.
+    const all = new Map<string, Track>()
+    const groups = new Map<string, Track[]>()
+    for (const l of s.lists) {
+      const group = s.solo ? l.id : String(l.owner)
+      if (!groups.has(group)) groups.set(group, [])
+      for (const t of pools.get(l.id) ?? []) {
+        const key = `${norm(t.title)}|${norm(t.artist)}`
+        let track = all.get(key)
+        if (!track) all.set(key, (track = { ...t, owners: [] }))
+        if (!track.owners.includes(l.owner)) track.owners.push(l.owner)
+        if (!groups.get(group)!.includes(track)) groups.get(group)!.push(track)
+      }
+    }
+    const pool = [...all.values()]
+    if (new Set(pool.map((t) => norm(t.title))).size < 4 || new Set(pool.map((t) => norm(t.artist))).size < 4)
+      return 'Achei poucas músicas com trecho nessas playlists. Coloque outra ou tente de novo em alguns segundos.'
+
+    // Take turns between playlists so a huge one does not drown the others.
+    const avoid = new Set(s.avoid)
+    const queues = shuffle([...groups.values()]).map((g) => {
+      const mixed = shuffle(g)
+      return [...mixed.filter((t) => !avoid.has(t.vid)), ...mixed.filter((t) => avoid.has(t.vid))]
+    })
+    const drawn: Track[] = []
+    const used = new Set<Track>()
+    while (drawn.length < want + 8 && queues.some((q) => q.length)) {
+      for (const q of queues) {
+        let t = q.shift()
+        while (t && used.has(t)) t = q.shift()
+        if (t) {
+          used.add(t)
+          drawn.push(t)
+        }
+      }
+    }
+    const count = Math.min(want, drawn.length)
+    s.spares = drawn.slice(count)
+    s.rounds = shuffle(drawn.slice(0, count)).map((track) => this.deal(track, twistFor(s.settings.mode), pool))
+    s.avoid = [...s.avoid, ...s.rounds.map((r) => r.track.vid)].slice(-400)
+    s.saboteur = null
+    s.curse = null
+    this.preparing.clear()
+    for (const p of s.players) Object.assign(p, { score: 0, streak: 0, hits: 0, lives: LIVES, outAt: null, ready: false })
+    return null
+  }
+
+  private deal(track: Track, twist: Twist, pool: Track[]): Round {
+    const round: Round = { track, twist, options: [], correct: 0, preview: null, startAt: 0, endsAt: 0, curse: null, picks: {} }
+    if (twist.ask === 'type') return round
+    const key = (t: Track) => norm(twist.ask === 'artist' ? t.artist : t.title)
+    const taken = new Set([key(track)])
+    const wrong: Track[] = []
+    const add = (list: Track[], max: number) => {
+      for (const t of list) {
+        if (wrong.length >= max) break
+        if (taken.has(key(t))) continue
+        taken.add(key(t))
+        wrong.push(t)
+      }
+    }
+    const mixed = shuffle(pool)
+    // One option by the same artist keeps the voice from giving it away.
+    if (twist.ask === 'song') add(mixed.filter((t) => norm(t.artist) === norm(track.artist)), 1)
+    add(mixed, 3)
+    const cards = shuffle([track, ...wrong])
+    round.correct = cards.indexOf(track)
+    round.options = cards.map((t) => (twist.ask === 'artist' ? { title: t.artist, artist: '' } : { title: t.title, artist: t.artist }))
+    return round
+  }
+
+  // ---------- rounds
+
+  private prepare(i: number): Promise<void> {
+    if (!this.preparing.has(i)) this.preparing.set(i, this.doPrepare(i).catch((e) => console.error('prepare', String(e))))
+    return this.preparing.get(i)!
+  }
+
+  private async doPrepare(i: number) {
+    const s = this.s!
+    const round = s.rounds[i]
+    if (!round || round.preview) return
+    round.preview = await freshPreview(round.track.dz)
+    while (!round.preview && s.spares.length) {
+      const spare = s.spares.shift()!
+      const preview = await freshPreview(spare.dz)
+      if (!preview) continue
+      const pool = [...s.rounds.map((r) => r.track), ...s.spares]
+      Object.assign(round, this.deal(spare, round.twist, pool), { preview })
+      if (round.twist.ask !== 'type' && round.options.length < 4) round.preview = null
+    }
+    this.save()
+  }
+
+  private async enter(i: number): Promise<void> {
+    const s = this.s!
+    s.phase = 'load'
+    s.cur = i
+    s.loaded = []
+    await this.schedule(LOAD_MS + 4000)
+    await this.prepare(i)
+    if (s.phase !== 'load' || s.cur !== i) return
+    const round = s.rounds[i]!
+    if (!round.preview) {
+      // Nothing playable left for this slot: drop it.
+      s.rounds.splice(i, 1)
+      this.preparing.clear()
+      if (i >= s.rounds.length) return this.finish()
+      return this.enter(i)
+    }
+    if (s.saboteur !== null && !round.curse) {
+      round.curse = { by: s.saboteur, id: s.curse ?? shuffle(CURSE_IDS)[0]! }
+    }
+    s.saboteur = null
+    s.curse = null
+    await this.schedule(LOAD_MS)
+    this.commit()
+  }
+
+  private async maybeGo(gone?: WebSocket) {
+    const s = this.s!
+    if (s.phase !== 'load' || !s.rounds[s.cur]?.preview) return
+    const here = this.here(gone)
+    if (here.length && here.every((p) => s.loaded.includes(p.n))) await this.go()
+  }
+
+  private async go() {
+    const s = this.s!
+    const round = s.rounds[s.cur]!
+    s.phase = 'play'
+    round.startAt = Date.now() + (s.cur === 0 ? 3400 : 900)
+    round.endsAt = round.startAt + (round.twist.ask === 'type' ? s.settings.seconds + 5 : s.settings.seconds) * 1000
+    await this.schedule(round.endsAt - Date.now() + GRACE_MS)
+    this.commit()
+  }
+
+  private open(me: Player, i: number): Round | null {
+    const s = this.s!
+    const round = s.rounds[s.cur]
+    if (s.phase !== 'play' || i !== s.cur || !round || round.picks[me.n] || me.outAt !== null) return null
+    const now = Date.now()
+    return now < round.startAt - 100 || now > round.endsAt + GRACE_MS ? null : round
+  }
+
+  private pick(me: Player, round: Round, choice: number, bet = 1) {
+    const s = this.s!
+    const span = round.endsAt - round.startAt
+    const ms = Math.min(span, Math.max(0, Date.now() - round.startAt))
+    let pts = 0
+    if (choice === round.correct) {
+      pts = 500 + Math.round((500 * (1 - ms / span)) / 10) * 10 + Math.min(me.streak, 5) * 50
+      if (MODES[s.settings.mode].rule === 'duel' && !round.track.owners.includes(me.n)) pts *= 2
+    }
+    if (MODES[s.settings.mode].rule === 'bet') pts = choice === round.correct ? pts * bet : bet > 1 ? -300 * bet : 0
+    round.picks[me.n] = { i: choice, ms, pts }
+    this.commit()
+    return this.maybeReveal()
+  }
+
+  private async answer(me: Player, i: number, choice: number, bet?: number) {
+    const round = this.open(me, i)
+    if (!round || round.twist.ask === 'type' || !Number.isInteger(choice) || choice < 0 || choice >= round.options.length) return
+    await this.pick(me, round, choice, bet === 2 || bet === 3 ? bet : 1)
+  }
+
+  private async guess(ws: WebSocket, me: Player, i: number, text: string) {
+    const round = this.open(me, i)
+    if (!round || round.twist.ask !== 'type') return
+    if (!text.trim()) return
+    if (guessMatches(text, round.track.title)) await this.pick(me, round, round.correct)
+    else this.send(ws, { t: 'wrong', i })
+  }
+
+  private async maybeReveal(gone?: WebSocket) {
+    const s = this.s!
+    const round = s.rounds[s.cur]
+    if (s.phase !== 'play' || !round) return
+    const playing = this.here(gone).filter((p) => p.outAt === null)
+    const won = MODES[s.settings.mode].rule === 'first' && Object.values(round.picks).some((p) => p.i === round.correct)
+    if (won || (playing.length > 0 && playing.every((p) => round.picks[p.n]))) await this.reveal()
+  }
+
+  private async reveal() {
+    const s = this.s!
+    const round = s.rounds[s.cur]!
+    const lives = MODES[s.settings.mode].rule === 'lives'
+    s.phase = 'reveal'
+    for (const p of s.players) {
+      if (p.outAt !== null) continue
+      const pick = round.picks[p.n]
+      if (pick && pick.i === round.correct) {
+        p.score += pick.pts
+        p.hits++
+        p.streak++
+      } else {
+        p.streak = 0
+        p.score = Math.max(0, p.score + (pick?.pts ?? 0))
+        if (lives && --p.lives <= 0) p.outAt = s.cur
+      }
+    }
+    const i = s.cur
+    if (MODES[s.settings.mode].rule === 'sabotage' && i + 1 < s.rounds.length) {
+      const right = Object.entries(round.picks).filter(([, p]) => p.i === round.correct)
+      right.sort(([, a], [, b]) => a.ms - b.ms)
+      s.saboteur = right[0] ? Number(right[0][0]) : null
+    }
+    await this.schedule(s.solo ? 5000 : 7500)
+    this.commit()
+    if (i + 1 < s.rounds.length && !this.over()) {
+      await this.prepare(i + 1)
+      if (s.phase === 'reveal' && s.cur === i) this.broadcast()
+    }
+  }
+
+  private over() {
+    const s = this.s!
+    if (MODES[s.settings.mode].rule !== 'lives') return false
+    return s.players.filter((p) => p.outAt === null).length <= (s.players.length > 1 ? 1 : 0)
+  }
+
+  private async advance() {
+    const s = this.s!
+    if (s.phase !== 'reveal') return
+    if (this.over() || s.cur + 1 >= s.rounds.length) await this.finish()
+    else await this.enter(s.cur + 1)
+  }
+
+  private async finish() {
+    const s = this.s!
+    s.rounds = s.rounds.slice(0, s.cur + 1).filter((r) => r.endsAt)
+    s.phase = 'end'
+    s.deadline = 0
+    await this.ctx.storage.setAlarm(Date.now() + IDLE_MS)
+    this.commit()
+  }
+
+  private async tick() {
+    const s = this.s!
+    if (Date.now() < s.deadline - 50) return void (await this.ctx.storage.setAlarm(s.deadline))
+    if (s.phase === 'load') {
+      if (s.rounds[s.cur]?.preview) await this.go()
+      else await this.enter(s.cur)
+    } else if (s.phase === 'play') await this.reveal()
+    else if (s.phase === 'reveal') await this.advance()
+  }
+
+  // ---------- plumbing
+
+  private async schedule(ms: number) {
+    this.s!.deadline = Date.now() + ms
+    await this.ctx.storage.setAlarm(this.s!.deadline)
+  }
+
+  private here(gone?: WebSocket): Player[] {
+    const on = new Set(
+      this.ctx
+        .getWebSockets()
+        .filter((ws) => ws !== gone && ws.readyState === WebSocket.OPEN)
+        .map((ws) => this.ctx.getTags(ws)[0]),
+    )
+    return this.s!.players.filter((p) => on.has(p.pid))
+  }
+
+  private host(gone?: WebSocket) {
+    const here = this.here(gone)
+    return (here.find((p) => p.pid === this.s!.creator) ?? here[0])?.n ?? 0
+  }
+
+  private save() {
+    this.s!.seen = Date.now()
+    this.ctx.storage.kv.put('s', this.s!)
+  }
+  private commit() {
+    this.save()
+    this.broadcast()
+  }
+  private send(ws: WebSocket, msg: ServerMsg) {
+    try {
+      ws.send(JSON.stringify(msg))
+    } catch {
+      // Socket already closing; its close event handles the rest.
+    }
+  }
+  private broadcast(gone?: WebSocket) {
+    const on = new Set(this.here(gone).map((p) => p.n))
+    const host = this.host(gone)
+    for (const ws of this.ctx.getWebSockets()) {
+      if (ws === gone) continue
+      const me = this.s!.players.find((p) => p.pid === this.ctx.getTags(ws)[0])
+      if (me) this.send(ws, { t: 'state', s: this.snapshot(me, on, host) })
+    }
+  }
+
+  private snapshot(me: Player, on: Set<number>, host: number): Snapshot {
+    const s = this.s!
+    const inRound = s.phase === 'load' || s.phase === 'play' || s.phase === 'reveal'
+    const r = inRound ? s.rounds[s.cur] : undefined
+    const next = s.phase === 'reveal' ? s.rounds[s.cur + 1] : undefined
+    return {
+      code: s.code,
+      solo: s.solo,
+      phase: s.phase,
+      me: me.n,
+      host,
+      settings: s.settings,
+      players: s.players.map((p) => ({
+        n: p.n,
+        name: p.name,
+        on: on.has(p.n),
+        score: p.score,
+        streak: p.streak,
+        hits: p.hits,
+        answered: !!r?.picks[p.n],
+        ready: p.ready,
+        lives: p.lives,
+        outAt: p.outAt,
+      })),
+      lists: s.lists,
+      total: s.rounds.length,
+      round: r?.preview
+        ? {
+            i: s.cur,
+            preview: r.preview,
+            cover: r.track.cover,
+            twist: r.curse && r.curse.by !== me.n ? { ...r.twist, ...CURSES[r.curse.id].twist } : r.twist,
+            curse: r.curse,
+            options: r.options,
+            startAt: r.startAt,
+            endsAt: r.endsAt,
+            myPick: r.picks[me.n]?.i ?? null,
+            ...(s.phase === 'reveal' && {
+              answer: { correct: r.correct, song: song(r.track), picks: r.picks, until: s.deadline, saboteur: s.saboteur, curse: s.curse },
+            }),
+          }
+        : null,
+      next: next?.preview ? { preview: next.preview, cover: next.track.cover } : null,
+      history:
+        s.phase === 'end'
+          ? s.rounds.map((r) => ({ song: song(r.track), correct: r.correct, options: r.options, picks: r.picks }))
+          : null,
+    }
+  }
+}
+
+const song = ({ title, artist, cover, vid, owners }: Track): Song => ({ title, artist, cover, vid, owners })

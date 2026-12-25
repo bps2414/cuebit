@@ -1,0 +1,322 @@
+<script lang="ts">
+  import { onMount } from 'svelte'
+  import { renderSVG } from 'uqr'
+  import { coverUrl, ROUND_CHOICES, SECOND_CHOICES, type ListSummary, type Snapshot } from '../../shared/types.ts'
+  import { MODES } from '../../shared/modes.ts'
+  import AddList from '../lib/AddList.svelte'
+  import { getFeatured, listName } from '../lib/api.ts'
+  import type { Game } from '../lib/game.svelte.ts'
+  import Icon from '../lib/Icon.svelte'
+  import ListTile from '../lib/ListTile.svelte'
+  import ModePicker from '../lib/ModePicker.svelte'
+  import Segmented from '../lib/Segmented.svelte'
+  import { loadLists, saveLists } from '../lib/store.ts'
+
+  let { game, snap, go }: { game: Game; snap: Snapshot; go: (to: string) => void } = $props()
+
+  let mine = $state.raw(loadLists())
+  let featured = $state.raw<ListSummary[]>([])
+  let copied = $state(false)
+  onMount(async () => {
+    featured = await getFeatured().catch(() => [])
+  })
+
+  const link = $derived(`${location.origin}/s/${snap.code}`)
+  const qr = $derived(renderSVG(link, { border: 1, whiteColor: 'transparent', blackColor: '#100e14' }))
+  const here = $derived(snap.players.filter((p) => p.on))
+  const me = $derived(snap.players.find((p) => p.n === snap.me)!)
+  const waiting = $derived(here.filter((p) => !p.ready && p.n !== snap.me).map((p) => p.name))
+  const owns = (id: string) => snap.lists.some((l) => l.id === id && l.owner === snap.me)
+  const shelf = $derived([...mine, ...featured.filter((f) => !mine.some((m) => m.id === f.id))])
+  const people = $derived([me, ...snap.players.filter((p) => p.n !== snap.me && (p.on || snap.lists.some((l) => l.owner === p.n)))])
+  const block = $derived(
+    here.length < 2
+      ? 'Mande o código pra alguém entrar.'
+      : !snap.lists.length
+        ? 'Falta colocar uma playlist.'
+        : MODES[snap.settings.mode].rule === 'duel' && new Set(snap.lists.map((l) => l.owner)).size < 2
+          ? 'No Duelo de gostos cada um coloca a sua. Falta uma playlist.'
+          : '',
+  )
+  const names = (list: string[]) => new Intl.ListFormat('pt-BR').format(list)
+
+  function toggle(l: ListSummary) {
+    game.send(owns(l.id) ? { t: 'removeList', id: l.id } : { t: 'addList', id: l.id })
+  }
+  function add(l: ListSummary) {
+    mine = [l, ...mine.filter((m) => m.id !== l.id)]
+    saveLists(mine)
+    if (!owns(l.id)) game.send({ t: 'addList', id: l.id })
+  }
+  async function share() {
+    try {
+      if (navigator.share && matchMedia('(pointer: coarse)').matches) return await navigator.share({ title: 'Refrão', text: `Entra na minha sala: ${snap.code}`, url: link })
+      await navigator.clipboard.writeText(link)
+      copied = true
+      setTimeout(() => (copied = false), 2000)
+    } catch {
+      // Share sheet dismissed.
+    }
+  }
+</script>
+
+<div class="lobby">
+  <header>
+    <button class="icon-btn" onclick={() => go('/')} aria-label="Sair da sala"><Icon name="back" /></button>
+    <div class="invite">
+      <div>
+        <h1 aria-label="Código da sala: {snap.code.split('').join(' ')}">{snap.code}</h1>
+        <p>Quem tiver o código ou o link entra e coloca a própria playlist.</p>
+        <button class="btn main" onclick={share}><Icon name="share" size={20} />{copied ? 'Link copiado' : 'Mandar o link'}</button>
+      </div>
+      <div class="qr" role="img" aria-label="QR code do link da sala">{@html qr}</div>
+    </div>
+  </header>
+
+  <main>
+    <section>
+      <h2>O gosto de cada um</h2>
+      <ul class="people">
+        {#each people as p (p.n)}
+          {const lists = $derived(snap.lists.filter((l) => l.owner === p.n))}
+          <li class={{ off: !p.on }}>
+            <div class="who">
+              <strong>{p.name}{p.n === snap.me ? ' (você)' : ''}</strong>
+              <span class={{ ready: p.ready }}>
+                {#if !p.on}saiu{:else if p.ready}<Icon name="check" size={18} /> pronto{:else}escolhendo{/if}
+              </span>
+            </div>
+            {#each lists as l (l.id)}
+              <div class="list">
+                <span class="strip" aria-hidden="true">
+                  {#each l.covers as c}<img src={coverUrl(c, 120)} alt="" width="56" height="56" />{/each}
+                </span>
+                <a href="https://music.youtube.com/playlist?list={l.id}" target="_blank" rel="noreferrer">
+                  {listName(l)}<small class="num">{l.total} músicas</small>
+                </a>
+                {#if p.n === snap.me}
+                  <button class="icon-btn" onclick={() => game.send({ t: 'removeList', id: l.id })} aria-label="Tirar {listName(l)}"><Icon name="x" size={20} /></button>
+                {/if}
+              </div>
+            {:else}
+              <p class="none">{p.n === snap.me ? 'Coloque a sua aqui embaixo.' : 'Ainda sem playlist.'}</p>
+            {/each}
+          </li>
+        {/each}
+      </ul>
+    </section>
+
+    <section>
+      <h2>Sua playlist</h2>
+      <AddList onadd={add} />
+      <ul class="shelf">
+        {#each shelf as l (l.id)}<ListTile list={l} on={owns(l.id)} onpick={() => toggle(l)} />{/each}
+      </ul>
+    </section>
+
+    <ModePicker value={snap.settings.mode} onpick={(mode) => game.send({ t: 'settings', settings: { mode } })} />
+
+    <section class="options">
+      {#if snap.settings.mode !== 'sobrevivencia'}
+        <Segmented
+          label="Músicas"
+          value={snap.settings.rounds}
+          options={ROUND_CHOICES.map((value) => ({ value, text: String(value) }))}
+          onpick={(rounds) => game.send({ t: 'settings', settings: { rounds } })}
+        />
+      {/if}
+      <Segmented
+        label="Tempo pra responder"
+        value={snap.settings.seconds}
+        options={SECOND_CHOICES.map((value) => ({ value, text: `${value} s` }))}
+        onpick={(seconds) => game.send({ t: 'settings', settings: { seconds } })}
+      />
+      <Segmented
+        label="Onde sai o som"
+        value={snap.settings.sound}
+        options={[
+          { value: 'all', text: 'Em todos' },
+          { value: 'host', text: 'Só em quem criou' },
+        ]}
+        onpick={(sound) => game.send({ t: 'settings', settings: { sound } })}
+      />
+    </section>
+  </main>
+
+  <div class="dock">
+    <p aria-live="polite">
+      {#if block}{block}
+      {:else if me.ready}{waiting.length ? `Falta ${names(waiting)} concordar.` : 'Começando…'}
+      {:else if waiting.length < here.length - 1}{names(here.filter((p) => p.ready).map((p) => p.name))} já {here.filter((p) => p.ready).length > 1 ? 'concordaram' : 'concordou'}. E você?
+      {:else}Começa quando todo mundo concordar com as playlists e o modo.{/if}
+    </p>
+    <button class={['btn', { main: !me.ready }]} disabled={!!block && !me.ready} onclick={() => game.send({ t: 'agree', on: !me.ready })}>
+      {#if me.ready}Mudei de ideia{:else}<Icon name="check" size={20} />Concordo, vamos{/if}
+    </button>
+  </div>
+</div>
+
+<style>
+  .lobby {
+    max-width: 1120px;
+    margin: 0 auto;
+  }
+  header {
+    padding: max(12px, env(safe-area-inset-top)) var(--pad) 0;
+  }
+  header > .icon-btn {
+    margin-left: -12px;
+  }
+  .invite {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 24px;
+    margin: 12px 0 44px;
+  }
+  h1 {
+    margin-left: -0.04em;
+    font-size: clamp(4.5rem, 24vw, 6rem);
+    font-weight: 880;
+    font-stretch: 112%;
+    line-height: 0.95;
+  }
+  .invite p {
+    max-width: 34ch;
+    margin: 12px 0 20px;
+    font-size: 1.0625rem;
+  }
+  .qr {
+    display: none;
+    flex: none;
+    width: 176px;
+    padding: 8px;
+    border-radius: 16px;
+    background: #fff;
+  }
+  .qr :global(svg) {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  main {
+    display: grid;
+    gap: 48px;
+    padding: 0 var(--pad) 48px;
+  }
+  main > :global(section) {
+    min-width: 0;
+  }
+  h2 {
+    margin-bottom: 14px;
+  }
+  .people {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+    gap: 30px 40px;
+  }
+  .people > li {
+    min-width: 0;
+  }
+  .off {
+    opacity: 0.6;
+  }
+  .who {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--line);
+  }
+  .who strong {
+    font-size: 1.1875rem;
+    font-weight: 750;
+    overflow-wrap: anywhere;
+  }
+  .who span {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--soft);
+  }
+  .who .ready {
+    color: var(--right);
+    font-weight: 650;
+  }
+  .list {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding-top: 14px;
+  }
+  .strip {
+    display: flex;
+    flex: none;
+  }
+  .strip img {
+    border-radius: 7px;
+    box-shadow: 0 3px 10px -2px rgb(0 0 0 / 0.5);
+  }
+  .strip img + img {
+    margin-left: -38px;
+  }
+  .list a {
+    flex: 1;
+    min-width: 0;
+    font-weight: 650;
+    line-height: 1.25;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+  }
+  .list a:hover {
+    text-decoration: underline;
+  }
+  .list small {
+    display: block;
+    color: var(--soft);
+    font-size: 0.9375rem;
+    font-weight: 450;
+  }
+  .none {
+    padding-top: 14px;
+    color: var(--soft);
+  }
+  .shelf {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(124px, 28vw), 1fr));
+    gap: 20px 14px;
+    margin-top: 22px;
+  }
+  .options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 20px 32px;
+    margin-top: -24px;
+  }
+  .dock {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    display: grid;
+    gap: 12px;
+    padding: 14px var(--pad) max(16px, env(safe-area-inset-bottom));
+    background: rgb(16 14 20 / 0.86);
+    backdrop-filter: blur(20px) saturate(1.4);
+  }
+  @media (min-width: 720px) {
+    .qr {
+      display: block;
+    }
+    .dock {
+      grid-template-columns: 1fr auto;
+      align-items: center;
+    }
+  }
+  @media (min-width: 1200px) {
+    .dock {
+      margin-bottom: 20px;
+      border-radius: 28px;
+    }
+  }
+</style>

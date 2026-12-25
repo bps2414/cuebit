@@ -1,0 +1,264 @@
+<script lang="ts">
+  import { onMount } from 'svelte'
+  import { MODES } from '../../shared/modes.ts'
+  import { coverUrl, type Snapshot } from '../../shared/types.ts'
+  import FitTitle from '../lib/FitTitle.svelte'
+  import type { Game } from '../lib/game.svelte.ts'
+  import Icon from '../lib/Icon.svelte'
+  import { unlock } from '../lib/audio.ts'
+  import { addHeard, updateRecord } from '../lib/store.ts'
+
+  let { game, snap, go }: { game: Game; snap: Snapshot; go: (to: string) => void } = $props()
+
+  const mode = $derived(MODES[snap.settings.mode])
+  const history = $derived(snap.history ?? [])
+  const me = $derived(snap.players.find((p) => p.n === snap.me)!)
+  const survived = (p: { outAt: number | null }) => (p.outAt === null ? Infinity : p.outAt)
+  const ranking = $derived(
+    [...snap.players].sort((a, b) => (mode.rule === 'lives' ? survived(b) - survived(a) || b.score - a.score : b.score - a.score)),
+  )
+  const tie = $derived(
+    ranking.length > 1 &&
+      ranking[0]!.score === ranking[1]!.score &&
+      (mode.rule !== 'lives' || survived(ranking[0]!) === survived(ranking[1]!)),
+  )
+  const title = $derived(
+    snap.solo ? me.score.toLocaleString('pt-BR') : tie ? 'Empate' : ranking[0]!.n === snap.me ? 'Você venceu' : `${ranking[0]!.name} venceu`,
+  )
+
+  let record = $state(0)
+  onMount(() => {
+    addHeard(history.map((h) => h.song.vid))
+    if (snap.solo) record = updateRecord(snap.settings, me.score)
+  })
+
+  /** How much each one knows of the others' playlists. */
+  const taste = $derived.by(() => {
+    if (snap.solo) return []
+    return snap.players
+      .flatMap((p) =>
+        snap.players
+          .filter((o) => o.n !== p.n)
+          .map((o) => {
+            const theirs = history.filter((h) => h.song.owners.includes(o.n) && !h.song.owners.includes(p.n))
+            return { who: p, of: o, total: theirs.length, hits: theirs.filter((h) => h.picks[p.n]?.i === h.correct).length }
+          }),
+      )
+      .filter((t) => t.total)
+      .sort((a, b) => b.hits / b.total - a.hits / a.total)
+      .slice(0, 6)
+  })
+  const shared = $derived(snap.solo ? 0 : history.filter((h) => h.song.owners.length > 1).length)
+  const call = (p: { n: number; name: string }) => (p.n === snap.me ? 'Você' : p.name)
+</script>
+
+<div class="end">
+  <header>
+    <FitTitle text={title} />
+    <p class="num">
+      {#if snap.solo}
+        {me.hits} de {history.length} músicas.
+        {#if me.score > record && me.score > 0}{record ? `Recorde novo, antes era ${record.toLocaleString('pt-BR')}.` : 'Seu primeiro recorde nesse modo.'}
+        {:else if record}Seu recorde é {record.toLocaleString('pt-BR')}.{/if}
+      {:else}{mode.name}, {history.length} {history.length === 1 ? 'música' : 'músicas'}{/if}
+    </p>
+    <div class="go">
+      <button
+        class="btn main"
+        onclick={() => {
+          unlock()
+          game.send({ t: 'again' })
+        }}>{snap.solo ? 'Jogar de novo' : 'Revanche'}</button
+      >
+      <button class="btn" onclick={() => go('/')}>Início</button>
+    </div>
+  </header>
+
+  <main>
+    {#if !snap.solo}
+      <section>
+        <h2>Placar</h2>
+        <ol class="ranking">
+          {#each ranking as p (p.n)}
+            <li>
+              <span class="name">{call(p)}</span>
+              <span class="num soft">{p.hits} {p.hits === 1 ? 'acerto' : 'acertos'}</span>
+              <strong class="num">{p.score.toLocaleString('pt-BR')}</strong>
+            </li>
+          {/each}
+        </ol>
+      </section>
+    {/if}
+
+    {#if taste.length}
+      <section>
+        <h2>Quem conhece o gosto de quem</h2>
+        <ul class="taste">
+          {#each taste as t}
+            <li class="num">
+              <b>{t.hits} de {t.total}</b>
+              {call(t.who)} nas músicas {t.of.n === snap.me ? 'da sua playlist' : `da playlist de ${t.of.name}`}
+            </li>
+          {/each}
+          {#if shared}<li class="num"><b>{shared}</b> {shared === 1 ? 'música estava' : 'músicas estavam'} na playlist de mais de uma pessoa</li>{/if}
+        </ul>
+      </section>
+    {/if}
+
+    <section>
+      <h2>As músicas</h2>
+      <ol class="songs">
+        {#each history as h, i (i)}
+          <li>
+            <a href="https://music.youtube.com/watch?v={h.song.vid}" target="_blank" rel="noreferrer">
+              <img src={coverUrl(h.song.cover, 120)} alt="" width="56" height="56" loading="lazy" />
+              <span><b>{h.song.title}</b><small>{h.song.artist}</small></span>
+            </a>
+            <span class="marks">
+              {#each snap.solo ? [me] : ranking as p (p.n)}
+                {const ok = $derived(h.picks[p.n]?.i === h.correct)}
+                <span class={{ ok }} title="{call(p)} {ok ? 'acertou' : 'não acertou'}">
+                  {#if !snap.solo}<i aria-hidden="true">{p.name[0]}</i>{/if}<Icon name={ok ? 'check' : 'x'} size={18} />
+                  <span class="sr">{call(p)} {ok ? 'acertou' : 'não acertou'}</span>
+                </span>
+              {/each}
+            </span>
+          </li>
+        {/each}
+      </ol>
+    </section>
+  </main>
+</div>
+
+<style>
+  .end {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: max(56px, 11svh) var(--pad) 64px;
+  }
+  header {
+    container-type: inline-size;
+    margin-bottom: 52px;
+  }
+  header p {
+    margin: 14px 0 24px;
+    font-size: 1.1875rem;
+  }
+  .go {
+    display: flex;
+    gap: 10px;
+  }
+  main {
+    display: grid;
+    gap: 48px;
+  }
+  section {
+    min-width: 0;
+  }
+  h2 {
+    margin-bottom: 10px;
+  }
+  .ranking li {
+    display: flex;
+    align-items: baseline;
+    gap: 14px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--line);
+    font-size: 1.125rem;
+  }
+  .ranking li:first-child {
+    font-size: 1.625rem;
+    font-weight: 780;
+    letter-spacing: -0.02em;
+  }
+  .name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .soft {
+    color: var(--soft);
+    font-size: 1rem;
+    font-weight: 450;
+    letter-spacing: 0;
+  }
+  .taste li {
+    padding: 8px 0;
+    font-size: 1.0625rem;
+  }
+  .taste b {
+    display: inline-block;
+    min-width: 4.4em;
+    font-weight: 800;
+  }
+  .songs li {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 9px 0;
+  }
+  .songs a {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 14px;
+    min-width: 0;
+    text-decoration: none;
+  }
+  .songs a:hover b {
+    text-decoration: underline;
+  }
+  .songs img {
+    flex: none;
+    border-radius: 8px;
+  }
+  .songs b,
+  .songs small {
+    display: block;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+  .songs b {
+    font-weight: 680;
+  }
+  .songs small {
+    color: var(--soft);
+    font-size: 0.9375rem;
+  }
+  .marks {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 4px 12px;
+    max-width: 40%;
+  }
+  .marks > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    color: var(--wrong);
+  }
+  .marks > .ok {
+    color: var(--right);
+  }
+  .marks i {
+    font-style: normal;
+    font-weight: 700;
+  }
+  @media (min-width: 900px) {
+    main {
+      grid-template-columns: 1fr 1fr;
+      gap: 48px 72px;
+    }
+    main section:last-child {
+      grid-column: 2;
+      grid-row: 1 / 4;
+    }
+    main section:only-child {
+      grid-column: 1 / 3;
+      grid-row: auto;
+    }
+  }
+</style>

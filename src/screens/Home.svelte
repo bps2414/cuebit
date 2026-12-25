@@ -1,0 +1,435 @@
+<script lang="ts">
+  import { onMount } from 'svelte'
+  import { MODES } from '../../shared/modes.ts'
+  import { coverUrl, ROUND_CHOICES, SECOND_CHOICES, type ListDetail, type ListSummary, type Settings } from '../../shared/types.ts'
+  import AddList from '../lib/AddList.svelte'
+  import { createRoom, getFeatured, getList, getRoom, listName } from '../lib/api.ts'
+  import { unlock } from '../lib/audio.ts'
+  import Backdrop from '../lib/Backdrop.svelte'
+  import Icon from '../lib/Icon.svelte'
+  import ListTile from '../lib/ListTile.svelte'
+  import ModePicker from '../lib/ModePicker.svelte'
+  import Segmented from '../lib/Segmented.svelte'
+  import * as store from '../lib/store.ts'
+
+  let { go }: { go: (to: string, joined?: boolean) => void } = $props()
+
+  let mine = $state.raw<ListSummary[]>(store.loadLists())
+  let featured = $state.raw<ListSummary[]>([])
+  let featuredState = $state<'loading' | 'ok' | 'failed'>('loading')
+  let chosen = $state.raw<string[]>(store.loadChosen())
+  let settings = $state.raw<Settings>({ mode: 'classico', rounds: 10, seconds: 15, sound: 'all', ...store.loadSettings() })
+  let name = $state(store.loadName())
+  let busy = $state<'' | 'solo' | 'room' | 'code'>('')
+  let error = $state('')
+  let naming = $state(false)
+  let code = $state('')
+  let details = $state.raw<Record<string, ListDetail>>({})
+  let nameField = $state<HTMLInputElement>()
+
+  const all = $derived([...mine, ...featured.filter((f) => !mine.some((m) => m.id === f.id))])
+  const picked = $derived(all.filter((l) => chosen.includes(l.id)))
+  const songs = $derived(picked.reduce((n, l) => n + l.total, 0))
+  const soloOk = $derived(MODES[settings.mode].solo)
+  const missed = $derived(mine.filter((l) => chosen.includes(l.id)).flatMap((l) => details[l.id]?.missed ?? []))
+  const pending = $derived(mine.some((l) => chosen.includes(l.id) && (details[l.id]?.pending ?? 0) > 0))
+
+  // The hero walks through the covers of what is selected: each one arrives blurred and comes into focus.
+  const covers = $derived.by(() => {
+    const from = picked.length ? picked : all
+    return [...new Set([0, 1, 2, 3].flatMap((i) => from.map((l) => l.covers[i]).filter((c): c is string => !!c)))].slice(0, 12)
+  })
+  let turn = $state(0)
+  const cover = $derived(covers.length ? covers[turn % covers.length]! : null)
+
+  onMount(() => {
+    loadFeatured()
+    const timer = setInterval(() => turn++, 6000)
+    return () => clearInterval(timer)
+  })
+
+  async function loadFeatured() {
+    featuredState = 'loading'
+    try {
+      featured = await getFeatured()
+      featuredState = 'ok'
+    } catch {
+      featuredState = 'failed'
+    }
+  }
+
+  // Follow the matching of the player's own playlists until every song was looked up.
+  $effect(() => {
+    const ids = mine.filter((l) => chosen.includes(l.id)).map((l) => l.id)
+    let timer = 0
+    let live = true
+    const poll = async () => {
+      const got = await Promise.all(ids.map((id) => getList(id).catch(() => null)))
+      if (!live) return
+      details = Object.fromEntries(got.filter((d) => d !== null).map((d) => [d.id, d]))
+      if (got.some((d) => d?.pending)) timer = window.setTimeout(poll, 2500)
+    }
+    if (ids.length) void poll()
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+  })
+
+  function choose(ids: string[]) {
+    chosen = ids
+    store.saveChosen(ids)
+    error = ''
+  }
+  const toggle = (id: string) => choose(chosen.includes(id) ? chosen.filter((c) => c !== id) : [...chosen, id])
+  function add(l: ListSummary) {
+    mine = [l, ...mine.filter((m) => m.id !== l.id)]
+    store.saveLists(mine)
+    choose([...new Set([...chosen, l.id])])
+  }
+  function remove(id: string) {
+    mine = mine.filter((m) => m.id !== id)
+    store.saveLists(mine)
+    if (!featured.some((f) => f.id === id)) choose(chosen.filter((c) => c !== id))
+  }
+  function set(s: Partial<Settings>) {
+    settings = { ...settings, ...s }
+    store.saveSettings(settings)
+  }
+
+  async function start(solo: boolean) {
+    unlock()
+    error = ''
+    if (solo && !picked.length) return void (error = 'Escolha pelo menos uma playlist.')
+    if (!solo && !name.trim()) {
+      naming = true
+      setTimeout(() => nameField?.focus())
+      return
+    }
+    busy = solo ? 'solo' : 'room'
+    store.saveName(name.trim())
+    try {
+      const { code } = await createRoom({ solo, pid: store.playerId, lists: picked.map((l) => l.id), settings, avoid: store.loadHeard() })
+      go(`/s/${code}`, true)
+    } catch (e) {
+      error = (e as Error).message
+      busy = ''
+    }
+  }
+
+  async function join(e: Event) {
+    e.preventDefault()
+    error = ''
+    busy = 'code'
+    try {
+      await getRoom(code)
+      go(`/s/${code.toUpperCase()}`)
+    } catch (err) {
+      error = (err as Error).message
+    } finally {
+      busy = ''
+    }
+  }
+</script>
+
+<Backdrop {cover} />
+
+<div class="home">
+  <header>
+    <div class="covers" aria-hidden="true">
+      {#key cover}
+        {#if cover}<img src={coverUrl(cover, 1000)} alt="" />{/if}
+      {/key}
+    </div>
+    <div class="intro">
+      <h1>Refrão</h1>
+      <p>Coloque sua playlist do YouTube e adivinhe as músicas pelo trecho. Sozinho ou contra quem acha que conhece mais.</p>
+    </div>
+  </header>
+
+  <main>
+    <section>
+      <h2>Playlists</h2>
+      <AddList onadd={add} />
+      <ul class="shelf">
+        {#each all as l (l.id)}
+          <ListTile
+            list={l}
+            on={chosen.includes(l.id)}
+            onpick={() => toggle(l.id)}
+            onremove={mine.some((m) => m.id === l.id) ? () => remove(l.id) : undefined}
+          />
+        {/each}
+        {#if featuredState === 'loading' && !all.length}
+          {#each { length: 6 } as _}<li class="ghost"></li>{/each}
+        {/if}
+      </ul>
+      {#if featuredState === 'failed'}
+        <p class="note">As playlists prontas não carregaram. <button class="link" onclick={loadFeatured}>Tentar de novo</button></p>
+      {/if}
+      {#if pending}
+        <p class="note" aria-live="polite">Procurando os trechos das suas músicas. Já dá pra jogar.</p>
+      {:else if missed.length}
+        <details>
+          <summary>{missed.length === 1 ? '1 música ficou' : `${missed.length} músicas ficaram`} sem trecho e não {missed.length === 1 ? 'entra' : 'entram'} no jogo</summary>
+          <ul>
+            {#each missed as m}<li>{m.title} <span>{m.artist}</span></li>{/each}
+          </ul>
+        </details>
+      {/if}
+    </section>
+
+    <ModePicker value={settings.mode} onpick={(mode) => set({ mode })} />
+
+    <section class="options">
+      {#if settings.mode !== 'sobrevivencia'}
+        <Segmented
+          label="Músicas"
+          value={settings.rounds}
+          options={ROUND_CHOICES.map((value) => ({ value, text: String(value) }))}
+          onpick={(rounds) => set({ rounds })}
+        />
+      {/if}
+      <Segmented
+        label="Tempo pra responder"
+        value={settings.seconds}
+        options={SECOND_CHOICES.map((value) => ({ value, text: `${value} s` }))}
+        onpick={(seconds) => set({ seconds })}
+      />
+    </section>
+
+    <section>
+      <h2>Te passaram um código?</h2>
+      <form class="field code" onsubmit={join}>
+        <input
+          bind:value={code}
+          maxlength="4"
+          autocomplete="off"
+          autocapitalize="characters"
+          spellcheck="false"
+          placeholder="ABCD"
+          aria-label="Código da sala"
+        />
+        <button class="btn" disabled={code.trim().length !== 4 || !!busy}>{busy === 'code' ? 'Abrindo…' : 'Entrar'}</button>
+      </form>
+    </section>
+  </main>
+
+  <div class="dock">
+    {#if error}<p class="error" role="alert">{error}</p>{/if}
+    {#if naming}
+      <form
+        class="field"
+        onsubmit={(e) => {
+          e.preventDefault()
+          if (name.trim()) start(false)
+        }}
+      >
+        <input bind:this={nameField} bind:value={name} maxlength="16" placeholder="Seu nome na sala" aria-label="Seu nome na sala" autocomplete="nickname" />
+        <button class="btn main" disabled={!name.trim() || !!busy}>{busy ? 'Criando…' : 'Criar sala'}</button>
+      </form>
+    {:else}
+      <p class="sum num">
+        {#if picked.length === 1}<b>{listName(picked[0]!)}</b>, {songs} músicas
+        {:else if picked.length}<b>{picked.length} playlists</b>, {songs} músicas
+        {:else}Nenhuma playlist escolhida ainda{/if}
+      </p>
+      <div class="go">
+        <button class={['btn', { main: !soloOk }]} disabled={!!busy} onclick={() => start(false)}>
+          <Icon name="people" />{busy === 'room' ? 'Criando…' : 'Criar sala'}
+        </button>
+        {#if soloOk}
+          <button class="btn main" disabled={!!busy} onclick={() => start(true)}>{busy === 'solo' ? 'Preparando…' : 'Jogar sozinho'}</button>
+        {/if}
+      </div>
+    {/if}
+  </div>
+</div>
+
+<style>
+  header {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    min-height: min(62svh, 560px);
+    padding: 0 var(--pad) 28px;
+  }
+  .covers {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    overflow: hidden;
+    mask-image: linear-gradient(#000 45%, transparent);
+  }
+  .covers img {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    animation: focus 6.4s var(--ease) both;
+  }
+  .covers::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(transparent 20%, rgb(16 14 20 / 0.62) 78%);
+  }
+  @keyframes focus {
+    from {
+      filter: blur(38px);
+      transform: scale(1.16);
+      opacity: 0;
+    }
+    18% {
+      opacity: 1;
+    }
+    60%,
+    to {
+      filter: none;
+      transform: none;
+      opacity: 1;
+    }
+  }
+  h1 {
+    margin-left: -0.05em;
+    font-size: clamp(4.5rem, 23vw, 6rem);
+    font-weight: 880;
+    font-stretch: 108%;
+    line-height: 0.95;
+    letter-spacing: -0.04em;
+  }
+  .intro p {
+    max-width: 36ch;
+    margin-top: 14px;
+    font-size: 1.125rem;
+    text-wrap: pretty;
+  }
+  main {
+    display: grid;
+    gap: 44px;
+    padding: 12px var(--pad) 48px;
+  }
+  main h2 {
+    margin-bottom: 14px;
+  }
+  main > :global(section) {
+    min-width: 0;
+  }
+  .shelf {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(136px, 29vw), 1fr));
+    gap: 20px 14px;
+    margin-top: 22px;
+  }
+  .ghost {
+    aspect-ratio: 0.8;
+    border-radius: 12px;
+    background: var(--fill);
+  }
+  .note,
+  details {
+    margin-top: 20px;
+    color: var(--soft);
+  }
+  .link {
+    color: #fff;
+    font-weight: 650;
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+  summary {
+    cursor: pointer;
+  }
+  details ul {
+    margin-top: 10px;
+    max-height: 240px;
+    overflow: auto;
+    font-size: 0.9375rem;
+  }
+  details li {
+    padding: 4px 0;
+    color: #fff;
+  }
+  details li span {
+    color: var(--soft);
+  }
+  .options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 20px 32px;
+    margin-top: -20px;
+  }
+  .code {
+    max-width: 260px;
+  }
+  .code input {
+    font-weight: 750;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+  }
+  .dock {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    padding: 14px var(--pad) max(16px, env(safe-area-inset-bottom));
+    background: rgb(16 14 20 / 0.86);
+    backdrop-filter: blur(20px) saturate(1.4);
+  }
+  .sum {
+    margin-bottom: 10px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--soft);
+    font-size: 0.9375rem;
+  }
+  .sum b {
+    color: #fff;
+    font-weight: 650;
+  }
+  .error {
+    margin-bottom: 10px;
+    color: var(--wrong);
+  }
+  .go {
+    display: flex;
+    gap: 10px;
+  }
+  .go .btn {
+    flex: 1;
+    padding: 0 0.8em;
+  }
+  @media (min-width: 960px) {
+    .home {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+    header {
+      position: sticky;
+      top: 0;
+      grid-row: 1 / 3;
+      height: 100svh;
+      padding-bottom: 48px;
+    }
+    .covers {
+      mask-image: linear-gradient(90deg, #000 62%, transparent);
+    }
+    h1 {
+      font-size: min(12vw, 10.5rem);
+    }
+    .intro p {
+      font-size: 1.25rem;
+    }
+    main {
+      max-width: 720px;
+      padding-top: 56px;
+    }
+    .dock {
+      max-width: 720px;
+      background: linear-gradient(transparent, rgb(16 14 20 / 0.8) 30%);
+      backdrop-filter: none;
+      padding-top: 36px;
+    }
+  }
+</style>
