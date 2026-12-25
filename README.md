@@ -2,14 +2,28 @@
 
 [Português](README.pt-BR.md)
 
-A quiz made of your own playlists. Paste a YouTube or Spotify playlist, hear a short clip, name the song. Play alone, or open a room where everybody brings their own playlist.
+A guessing game made of the things you like. You get a small piece of something and say what it is, alone or in a live room where everybody brings their own taste.
+
+Music is the first kind of media and the one that works today: paste a YouTube or Spotify playlist, hear a clip, name the song. Series, films and other media are next, and the rooms, rules, points and hints are there for them to use.
 
 **Play it: <https://cuebit.pages.dev>** (the interface is in Portuguese for now)
 
+## Media
+
+| | Status |
+|---|---|
+| Music | playable |
+| Series and films | planned |
+| Games, anime, pictures and whatever else you can guess from a piece | open to ideas |
+
+Want to add one? [docs/adding-media.md](docs/adding-media.md) shows where each part goes.
+
+## What it has
+
 - 19 modes: classic, bank or risk it, co-op, two songs at once, backwards, muffled, covers only, type the name, sabotage, survival and more.
-- Rooms of up to 12 people with a 4-letter code or a QR code, and no accounts. Every phone plays the clip in step, or only the host's does.
+- Rooms of up to 12 people with a 4-letter code or a QR code, and no accounts. Everybody gets the clip at the same moment, or only the host's device plays it.
 - Its own layouts for phones and for desktop, where the whole game can be played from the keyboard.
-- Weak phones are detected and get a lighter screen, which leaves the processor to the music.
+- Weak phones are detected and get a lighter screen, which leaves the processor to the clip.
 
 ## Run it
 
@@ -40,16 +54,16 @@ If your login has more than one Cloudflare account, put `CLOUDFLARE_ACCOUNT_ID=.
 
 | I want to | Start at |
 |---|---|
-| change the playlists on the home screen | `shared/featured.ts` |
+| add series, films or another kind of media | [docs/adding-media.md](docs/adding-media.md) |
 | add or tune a mode | `shared/modes.ts` |
 | read playlists from another site | `worker/sources/` |
-| quiz about films, games, pictures, anything else | [docs/adding-media.md](docs/adding-media.md) |
+| change the playlists on the home screen | `shared/featured.ts` |
 | understand how it works | [docs/architecture.md](docs/architecture.md) |
 | send a change | [CONTRIBUTING.md](CONTRIBUTING.md) |
 
-## Where the music comes from
+## Where the content comes from
 
-Playlists are read through unofficial, keyless paths: YouTube Music's internal API and Spotify's embed page (up to 100 songs). The clips are the public 30-second previews from Deezer, streamed from Deezer and never stored. Any of these can change without notice. This project is not affiliated with YouTube, Spotify or Deezer.
+For music, playlists are read through unofficial, keyless paths: YouTube Music's internal API and Spotify's embed page (up to 100 songs). The clips are the public 30-second previews from Deezer, streamed from Deezer and never stored. Any of these can change without notice. This project is not affiliated with YouTube, Spotify or Deezer.
 
 ## License
 

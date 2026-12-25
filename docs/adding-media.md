@@ -1,6 +1,6 @@
 # Adding other media
 
-Three sizes of change, from one file to most of the round.
+Cuebit started with music and is meant to hold series, films and more. There are three sizes of change, from one file to most of the round. Series and films are size 2 if people guess by the sound (theme songs, quotes) and size 3 if they guess by the picture.
 
 ## 1. Another place to get songs from
 
@@ -16,7 +16,7 @@ The clip still comes from Deezer, matched by title and artist.
 
 ## 2. Other things you hear
 
-Film themes, game soundtracks, anime openings, voices. Many soundtracks are already on Deezer, so try size 1 first. When the audio lives somewhere else, you also need a catalogue, which is what `worker/deezer.ts` is today:
+Series and film themes, quotes, game soundtracks, anime openings, voices. Many soundtracks are already on Deezer, so try size 1 first. When the audio lives somewhere else, you also need a catalogue, which is what `worker/deezer.ts` is today:
 
 | Function | Must give |
 |---|---|
@@ -31,7 +31,7 @@ Film themes, game soundtracks, anime openings, voices. Many soundtracks are alre
 
 ## 3. Things you see
 
-Film frames, game screenshots, logos, short videos. The rooms, rules, points, hints and options work as they are. What assumes sound is this:
+Scenes from series and films, posters, game screenshots, logos, short videos. The rooms, rules, points, hints and options work as they are. What assumes sound is this:
 
 | Where | What to change |
 |---|---|

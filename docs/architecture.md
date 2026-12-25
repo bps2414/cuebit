@@ -1,5 +1,7 @@
 # How it works
 
+This describes the game as it is today, with music as its only kind of media. [adding-media.md](adding-media.md) shows which parts change for the others.
+
 ```
 browser (src/)  --HTTP-->  Pages (pages/)  -->  Worker (worker/index.ts)  -->  Playlist object, one per playlist
        |                                                                    -->  Room object, one per room
