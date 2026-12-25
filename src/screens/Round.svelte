@@ -3,6 +3,7 @@
   import { CURSE_IDS, CURSES, LIVES, MODES, twistLabel, type Mode } from '../../shared/modes.ts'
   import { coverUrl, pairCode, pairOf, type Snapshot } from '../../shared/types.ts'
   import { level, unlock } from '../lib/audio.ts'
+  import { desktop, lite } from '../lib/device.svelte.ts'
   import FitTitle from '../lib/FitTitle.svelte'
   import type { Game } from '../lib/game.svelte.ts'
   import { roundHue } from '../lib/hue.ts'
@@ -19,6 +20,7 @@
   const started = $derived(snap.phase !== 'load' && game.now >= r.startAt)
   const countdown = $derived(snap.phase === 'play' && r.i === 0 ? Math.ceil((r.startAt - game.now) / 1000) : 0)
   const left = $derived(snap.phase === 'load' ? 1 : Math.min(1, Math.max(0, (r.endsAt - game.now) / span)))
+  const startAt = $derived(r.startAt)
   const seconds = $derived(
     snap.phase === 'load' ? snap.settings.seconds + (r.twist.ask === 'type' ? 5 : 0) : Math.ceil((left * span) / 1000),
   )
@@ -57,7 +59,7 @@
   const first = $derived(
     answer && mode.rule === 'first' ? Object.entries(answer.picks).find(([, p]) => p.i === answer.correct)?.[0] : undefined,
   )
-  const board = $derived(snap.players.filter((p) => p.on || p.score || p.hits).sort((a, b) => b.score - a.score))
+  const ranked = $derived(snap.players.filter((p) => p.on || p.score || p.hits).sort((a, b) => b.score - a.score))
 
   let bet = $state(1)
   /** Cards marked so far when the round asks for two. */
@@ -89,6 +91,20 @@
     return () => clearTimeout(t)
   })
 
+  /** Runs along the round by itself, without the page redrawing on every frame. */
+  const along = (frames: Keyframe[]) => (el: HTMLElement) => {
+    if (span <= 0) return
+    const run = el.animate(frames, { duration: span, delay: startAt - untrack(() => game.clock()), fill: 'both' })
+    return () => run.cancel()
+  }
+  // In steps on weak phones, where a new blur per frame is too much.
+  const clearing = $derived(
+    [13, 10.6, 8, 4.9, 0].map((px) => ({ filter: `blur(${px}px)`, easing: lite.on ? 'steps(2)' : 'linear' })),
+  )
+
+  const canNext = $derived(!!answer && (snap.solo || (snap.host === snap.me && answer.saboteur === null && mode.rule !== 'bank')))
+  const canHint = $derived(snap.phase === 'play' && !out && !locked && started && !r.cut.length && !r.clue && snap.hints > 0)
+
   function pick(i: number) {
     if (snap.phase !== 'play' || !started || locked || out || i >= r.options.length || r.cut.includes(i)) return
     if (two) {
@@ -99,20 +115,28 @@
     game.send({ t: 'answer', i: r.i, pick: i, bet })
   }
   function keys(e: KeyboardEvent) {
-    if (e.target === field || e.metaKey || e.ctrlKey || e.altKey) return
+    if (e.target === field || e.metaKey || e.ctrlKey || e.altKey || e.repeat || menu?.open) return
     const n = Number(e.key)
-    if (n >= 1 && n <= r.options.length) pick(n - 1)
+    if (n >= 1 && n <= r.options.length) return pick(n - 1)
+    const key = e.key.toLowerCase()
+    if (key === 'd' && canHint) return game.send({ t: 'hint', i: r.i })
+    const stake = ['q', 'w', 'e'].indexOf(key)
+    if (stake >= 0 && mode.rule === 'bet' && !answer && !locked) return void (bet = stake + 1)
+    if (key === 'g' && answer && me.pot > 0) return game.send({ t: 'bank', i: r.i })
+    // A focused button already answers to Enter on its own.
+    if (canNext && (key === 'arrowright' || (key === 'enter' && !(e.target instanceof HTMLButtonElement)))) game.send({ t: 'next', i: r.i })
   }
 
   // The light behind breathes with the low end of the song.
   onMount(() => {
-    const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
     let frame = 0
     let swell = 0
     const draw = () => {
+      if (lite.on) return art?.style.removeProperty('--swell')
       frame = requestAnimationFrame(draw)
       if (!art) return
-      swell += ((still ? 0 : level()) - swell) * 0.22
+      swell += (level() - swell) * 0.22
       art.style.setProperty('--swell', String(1.08 + swell * 0.07))
     }
     draw()
@@ -122,7 +146,29 @@
 
 <svelte:window onkeydown={keys} />
 
-<div class={['round', { reveal: !!answer }]}>
+{#snippet board()}
+  <ol class="board">
+    {#each ranked as p (p.n)}
+      {const got = $derived(answer?.picks[p.n])}
+      {const delta = $derived(answer?.gains[p.n] ?? 0)}
+      <li class={{ me: p.n === snap.me, off: !p.on || p.outAt !== null }}>
+        {#if answer}
+          <span class={['tick', { ok: got?.i === answer.correct }]}><Icon name={got?.i === answer.correct ? 'check' : 'x'} size={18} /></span>
+        {:else}
+          <span class="tick done">{#if p.answered}<Icon name="check" size={18} /><span class="sr">já respondeu</span>{/if}</span>
+        {/if}
+        <span class="name">{p.name}</span>
+        {#if mode.rule === 'lives'}
+          <span class="num">{p.outAt === -1 ? 'só olhando' : p.outAt !== null ? 'fora' : `${p.lives} ${p.lives === 1 ? 'vida' : 'vidas'}`}</span>
+        {:else if mode.rule === 'bank' && p.pot}<span class="num delta">{show(p.pot)} em risco</span>
+        {:else if delta && mode.rule !== 'bank'}<span class={['num delta', { minus: delta < 0 }]}>{delta > 0 ? '+' : ''}{show(delta)}</span>{/if}
+        <strong class="num">{show(p.score)}</strong>
+      </li>
+    {/each}
+  </ol>
+{/snippet}
+
+<div class={['round', { reveal: !!answer, room: !snap.solo }]}>
   <div class="stage" aria-hidden="true">
     {#key `${r.i} ${r.preview}`}
       <div class="art" bind:this={art}>
@@ -176,7 +222,7 @@
         {#if mode.rule === 'bank' && me.pot > 0}
           <button class="btn main" onclick={() => game.send({ t: 'bank', i: r.i })}>Guardar {show(me.pot)}</button>
         {/if}
-        {#if snap.solo || (snap.host === snap.me && answer.saboteur === null && mode.rule !== 'bank')}
+        {#if canNext}
           <button class={['btn', { main: !me.pot }]} onclick={() => game.send({ t: 'next', i: r.i })}>{last ? 'Ver resultado' : me.pot ? 'Arriscar' : 'Próxima'}<Icon name="next" size={20} /></button>
         {/if}
       </div>
@@ -197,22 +243,8 @@
         <p class="source">{nameOf(answer.saboteur)} está preparando a sua sabotagem</p>
       {/if}
 
-      {#if !snap.solo}
-        <ol class="board">
-          {#each board as p (p.n)}
-            {const got = $derived(answer.picks[p.n])}
-            {const delta = $derived(answer.gains[p.n] ?? 0)}
-            <li class={{ me: p.n === snap.me, off: !p.on || p.outAt !== null }}>
-              <span class={['tick', { ok: got?.i === answer.correct }]}><Icon name={got?.i === answer.correct ? 'check' : 'x'} size={18} /></span>
-              <span class="name">{p.name}</span>
-              {#if mode.rule === 'lives'}
-                <span class="num">{p.outAt === -1 ? 'só olhando' : p.outAt !== null ? 'fora' : `${p.lives} ${p.lives === 1 ? 'vida' : 'vidas'}`}</span>
-              {:else if mode.rule === 'bank' && p.pot}<span class="num delta">{show(p.pot)} em risco</span>
-              {:else if delta && mode.rule !== 'bank'}<span class={['num delta', { minus: delta < 0 }]}>{delta > 0 ? '+' : ''}{show(delta)}</span>{/if}
-              <strong class="num">{p.score.toLocaleString('pt-BR')}</strong>
-            </li>
-          {/each}
-        </ol>
+      {#if !snap.solo && !desktop.current}
+        {@render board()}
       {/if}
     {:else}
       <div class="ask">
@@ -225,7 +257,7 @@
         </h1>
         <span class={['time num', { hurry: seconds <= 5 && started }]}>{seconds}</span>
       </div>
-      <div class="bar" role="presentation"><i style:transform="scaleX({left})"></i></div>
+      <div class="bar" role="presentation"><i {@attach along([{ transform: 'none' }, { transform: 'scaleX(0)' }])}></i></div>
 
       {#if r.twist.ask === 'type'}
         {#if locked}
@@ -263,7 +295,7 @@
               {#if r.twist.ask === 'cover'}
                 <img src={coverUrl(o.cover!, 264)} alt="" width="264" height="264" />
               {:else}
-                {#if o.cover}<img src={coverUrl(o.cover, 120)} alt="" width="52" height="52" style:filter={r.twist.muffle === 'open' ? `blur(${(left ** 0.7 * 13).toFixed(1)}px)` : undefined} />{/if}
+                {#if o.cover}<img src={coverUrl(o.cover, 120)} alt="" width="52" height="52" {@attach r.twist.muffle === 'open' && along(clearing)} />{/if}
                 <kbd>{i + 1}</kbd>
                 <span><b>{o.title}</b>{#if o.artist}<small>{o.artist}</small>{/if}</span>
               {/if}
@@ -276,13 +308,13 @@
         </div>
       {/if}
       {#if r.clue}<p class="clue">{r.clue}</p>
-      {:else if !out && !locked && started && !r.cut.length && snap.hints > 0}
+      {:else if canHint}
         <button class="help" onclick={() => game.send({ t: 'hint', i: r.i })}>
           <b>{r.twist.ask === 'type' ? 'Dica: artista e iniciais' : r.options.length > 4 ? 'Dica: tirar três erradas' : two ? 'Dica: tirar uma errada' : 'Dica: tirar duas erradas'}</b>
           <span class="num">{mode.rule === 'bank' ? 'o risco não dobra' : 'vale metade'}, {snap.hints === 1 ? 'resta 1' : `restam ${snap.hints}`}</span>
         </button>
       {/if}
-      {#if !snap.solo}
+      {#if !snap.solo && !desktop.current}
         <ul class="answered" aria-label="Quem já respondeu">
           {#each snap.players.filter((p) => p.on && p.outAt === null) as p (p.n)}
             <li class={{ done: p.answered }}>{#if p.answered}<Icon name="check" size={16} />{/if}{p.name}</li>
@@ -290,7 +322,27 @@
         </ul>
       {/if}
     {/if}
+    {#if desktop.current}
+      <p class="keys">
+        {#if answer}
+          {#if canNext}<span><kbd>Enter</kbd> {last ? 'ver resultado' : 'próxima'}</span>{/if}
+          {#if me.pot > 0}<span><kbd>G</kbd> guardar</span>{/if}
+        {:else}
+          {#if r.options.length && !out}<span><kbd>1</kbd> a <kbd>{r.options.length}</kbd> responder</span>{/if}
+          {#if mode.rule === 'bet' && !out}<span><kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd> apostar</span>{/if}
+          {#if canHint && r.options.length}<span><kbd>D</kbd> dica</span>{/if}
+        {/if}
+        {#if hears && (answer || r.twist.ask !== 'type')}<span><kbd>M</kbd> som</span>{/if}
+      </p>
+    {/if}
   </main>
+
+  {#if desktop.current && !snap.solo}
+    <aside aria-label="Placar">
+      <h2>Sala {snap.code}</h2>
+      {@render board()}
+    </aside>
+  {/if}
 
   <dialog bind:this={menu} aria-label="Sair da partida" onclick={(e) => e.target === menu && menu?.close()}>
     <div>
@@ -628,7 +680,7 @@
     font-size: 0.9375rem;
     opacity: 0.8;
   }
-  kbd {
+  .option kbd {
     display: none;
     font: inherit;
     font-weight: 700;
@@ -792,6 +844,10 @@
   .tick {
     color: var(--wrong);
   }
+  .tick.done {
+    width: 18px;
+    color: #fff;
+  }
   .tick.ok,
   .delta {
     color: var(--right);
@@ -819,42 +875,172 @@
     z-index: 5;
   }
   @media (hover: hover) {
-    kbd {
+    .option kbd {
       display: block;
     }
   }
-  @media (min-width: 960px) {
+  :global(.lite) .sharp,
+  :global(.lite) .count {
+    animation: none;
+  }
+
+  /* Desktop: the question takes the whole table, the score sits beside it, and the reveal opens the cover. */
+  @media (min-width: 1024px) {
     .round {
-      grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
       grid-template-rows: auto 1fr;
     }
+    .room {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 320px;
+    }
     .stage {
-      right: auto;
-      width: 58vw;
-      height: 100svh;
-      mask-image: linear-gradient(90deg, #000 58%, transparent);
+      height: 100%;
+      mask-image: none;
     }
     .stage::after {
-      background: linear-gradient(rgb(16 14 20 / 0.5), transparent 18%);
+      background: rgb(16 14 20 / 0.42);
+    }
+    .sharp {
+      width: 50vw !important;
+      mask-image: linear-gradient(90deg, #000 62%, transparent);
+    }
+    .room .sharp {
+      width: calc(50vw - 100px) !important;
+    }
+    .reveal .stage::after {
+      background: linear-gradient(rgb(16 14 20 / 0.6), transparent 16%), linear-gradient(90deg, transparent 34%, rgb(16 14 20 / 0.6) 56%);
     }
     header {
-      grid-column: 1 / 3;
-      padding-top: 16px;
+      grid-column: 1 / -1;
+      gap: 16px;
+      padding: 18px 28px 0;
+    }
+    header strong {
+      font-size: 1.75rem;
     }
     .mid {
-      grid-row: 2;
+      grid-area: 2 / 1 / 3 / 3;
+      z-index: 1;
+      pointer-events: none;
+    }
+    .count {
+      font-size: 14rem;
     }
     main {
-      grid-row: 2;
-      grid-column: 2;
+      grid-area: 2 / 1 / 3 / 3;
       align-self: center;
-      margin: 0;
-      padding-bottom: 72px;
+      max-width: 1040px;
+      padding: 32px 48px 56px;
     }
     .reveal main {
+      grid-area: 2 / 2 / 3 / 3;
       max-width: 680px;
-      padding-top: 0;
+      margin: 0;
+      padding: 32px 48px 56px 24px;
       background: none;
+    }
+    .ask h1 {
+      font-size: 2.75rem;
+    }
+    .time {
+      font-size: 5.5rem;
+    }
+    .bar {
+      height: 6px;
+      margin: 22px 0 28px;
+    }
+    .options {
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+    .option {
+      min-height: 96px;
+      padding: 14px 24px;
+      border-radius: 22px;
+    }
+    .option img {
+      width: 68px;
+      height: 68px;
+      margin-left: -10px;
+    }
+    .option b {
+      font-size: 1.3125rem;
+    }
+    .option small {
+      font-size: 1rem;
+    }
+    .many .option {
+      min-height: 76px;
+    }
+    .covers {
+      grid-template-columns: repeat(4, 1fr);
+      max-width: 100%;
+    }
+    .covers.many {
+      grid-template-columns: repeat(3, 1fr);
+      max-width: min(100%, 78svh);
+    }
+    .covers .option {
+      min-height: 0;
+      padding: 0;
+    }
+    .covers .option img {
+      width: 100%;
+      height: auto;
+      margin: 0;
+    }
+    .covers .option:hover:not(:disabled) img {
+      filter: brightness(1.12);
+    }
+    .bets {
+      max-width: 560px;
+      margin-bottom: 18px;
+    }
+    main .field {
+      max-width: 640px;
+    }
+    .help {
+      margin-top: 18px;
+    }
+    aside {
+      grid-area: 2 / 3 / 3 / 4;
+      min-width: 0;
+      margin: 24px 28px 28px 0;
+      padding: 22px 20px;
+      border-radius: 24px;
+      background: rgb(16 14 20 / 0.5);
+      align-self: center;
+    }
+    aside .board {
+      margin-top: 14px;
+    }
+    aside .board li {
+      flex-wrap: wrap;
+      gap: 2px 10px;
+      padding: 11px 0;
+    }
+    .speaker {
+      top: 26px;
+      pointer-events: none;
+    }
+    .keys {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 22px;
+      min-height: 28px;
+      margin-top: 28px;
+      color: var(--soft);
+      font-size: 0.9375rem;
+    }
+    .keys kbd {
+      display: inline-block;
+      min-width: 26px;
+      padding: 1px 7px;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      color: #fff;
+      text-align: center;
+      opacity: 1;
     }
   }
 </style>

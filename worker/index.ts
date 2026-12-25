@@ -1,8 +1,7 @@
 import { DEFAULT_SETTINGS, type ListSummary } from '../shared/types.ts'
 import { FEATURED } from '../shared/featured.ts'
 import { cleanSettings, MAX_LISTS } from './room.ts'
-import { parseSpotify } from './spotify.ts'
-import { parsePlaylistId } from './youtube.ts'
+import { parseLink } from './sources/index.ts'
 
 export { Playlist } from './playlist.ts'
 export { Room } from './room.ts'
@@ -37,13 +36,13 @@ async function route(req: Request, env: Env): Promise<Response> {
     }
     case 'POST playlists/1': {
       const body = (await req.json()) as { url?: unknown }
-      const parsed = (await parseSpotify(String(body?.url ?? '').slice(0, 500))) ?? parsePlaylistId(String(body?.url ?? '').slice(0, 500))
+      const parsed = await parseLink(String(body?.url ?? '').slice(0, 500))
       if ('error' in parsed) return fail(parsed.error)
       const list = await env.PLAYLISTS.getByName(parsed.id).load(parsed.id)
       return 'error' in list ? fail(list.error, 422) : Response.json(list)
     }
     case 'GET playlists/2': {
-      const parsed = parsePlaylistId(path[1]!)
+      const parsed = await parseLink(path[1]!)
       if ('error' in parsed) return fail(parsed.error)
       const list = await env.PLAYLISTS.getByName(parsed.id).detail()
       return list ? Response.json(list) : fail('Playlist não carregada.', 404)

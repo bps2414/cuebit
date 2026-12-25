@@ -1,12 +1,13 @@
 <script lang="ts">
   import { coverUrl } from '../../shared/types.ts'
+  import { lite } from './device.svelte.ts'
   let { cover, hue = 280 }: { cover: string | null; hue?: number } = $props()
 </script>
 
 <!-- The current cover, melted into light for the whole screen. -->
 <div class="backdrop" aria-hidden="true">
   {#key cover}
-    {#if cover}<div class="light" style:background-image="url({coverUrl(cover, 120)})"></div>
+    {#if cover && !lite.on}<div class="light" style:background-image="url({coverUrl(cover, 120)})"></div>
     {:else}<div class="plain" style:--hue={hue}></div>{/if}
   {/key}
 </div>

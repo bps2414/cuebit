@@ -3,6 +3,10 @@
   import Icon from './Icon.svelte'
   let { value, onpick }: { value: ModeId; onpick: (m: ModeId) => void } = $props()
 
+  /** The mode under the mouse, described before it is chosen. */
+  let peek = $state<ModeId | null>(null)
+  const shown = $derived(MODES[peek ?? value])
+
   function surprise() {
     const others = MODE_IDS.filter((id) => id !== value)
     onpick(others[Math.floor(Math.random() * others.length)]!)
@@ -15,19 +19,23 @@
     <button type="button" class="draw" onclick={surprise}>Sortear</button>
   </div>
   <p class="about" aria-live="polite">
-    <b>{MODES[value].name}.</b> {MODES[value].text}
-    {#if !MODES[value].solo}<span><Icon name="people" size={18} /> Só em sala</span>{/if}
+    <b>{shown.name}.</b> {shown.text}
+    {#if !shown.solo}<span><Icon name="people" size={18} /> Só em sala</span>{/if}
   </p>
-  {#each GROUPS as group, g (group)}
-    <h3 id="modes-{g}">{group}</h3>
-    <div class="names" role="group" aria-labelledby="modes-{g}">
-      {#each MODE_IDS.filter((id) => MODES[id].group === group) as id (id)}
-        <button type="button" aria-pressed={id === value} onclick={() => onpick(id)}>
-          <span class={id}>{MODES[id].name}</span>
-        </button>
-      {/each}
-    </div>
-  {/each}
+  <div class="groups">
+    {#each GROUPS as group, g (group)}
+      <div>
+        <h3 id="modes-{g}">{group}</h3>
+        <div class="names" role="group" aria-labelledby="modes-{g}">
+          {#each MODE_IDS.filter((id) => MODES[id].group === group) as id (id)}
+            <button type="button" aria-pressed={id === value} onclick={() => onpick(id)} onpointerenter={(e) => e.pointerType === 'mouse' && (peek = id)} onpointerleave={() => (peek = null)}>
+              <span class={id}>{MODES[id].name}</span>
+            </button>
+          {/each}
+        </div>
+      </div>
+    {/each}
+  </div>
 </section>
 
 <style>
@@ -173,5 +181,23 @@
     margin-left: 6px;
     color: #fff;
     vertical-align: bottom;
+  }
+  @media (min-width: 1024px) {
+    .groups {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 0 28px;
+    }
+    .names {
+      display: grid;
+      justify-items: start;
+    }
+    .names button {
+      min-height: 38px;
+      font-size: 1.3125rem;
+    }
+    .about {
+      max-width: 72ch;
+    }
   }
 </style>

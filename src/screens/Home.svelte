@@ -14,6 +14,7 @@
   import { createRoom, ApiError, getFeatured, getList, getRoom, listName } from '../lib/api.ts'
   import { unlock } from '../lib/audio.ts'
   import Backdrop from '../lib/Backdrop.svelte'
+  import { desktop } from '../lib/device.svelte.ts'
   import Icon from '../lib/Icon.svelte'
   import ListTile from '../lib/ListTile.svelte'
   import ModePicker from '../lib/ModePicker.svelte'
@@ -178,90 +179,87 @@
 
 <Backdrop {cover} />
 
-<div class="home">
-  <header>
-    <div class="covers" aria-hidden="true">
+{#snippet art()}
+  <div class="covers" aria-hidden="true">
       {#key cover}
         {#if cover}<img src={coverUrl(cover, 1000)} alt="" />{/if}
       {/key}
     </div>
-    <div class="intro">
-      <h1>Refrão</h1>
-      <p>Coloque sua playlist do YouTube ou do Spotify e adivinhe as músicas pelo trecho. Sozinho ou contra quem acha que conhece mais.</p>
-    </div>
-  </header>
-
-  <main>
-    {#if open}
-      <section class="back">
-        <p>
-          {#if open.solo}<b>Sua partida parou no meio.</b>
-          {:else}<b>A sala {open.code} continua aberta.</b>
-            {open.players.length ? `${new Intl.ListFormat('pt-BR').format(open.players)} ${open.players.length > 1 ? 'estão' : 'está'} lá.` : 'As playlists estão guardadas.'}{/if}
-        </p>
-        <button class="btn main" onclick={comeBack}>{open.solo ? 'Continuar' : 'Voltar pra sala'}</button>
-        <button
-          class="icon-btn"
-          aria-label="Esquecer essa sala"
-          onclick={() => {
-            store.saveRoom('')
-            open = null
-          }}><Icon name="x" size={20} /></button
-        >
-      </section>
-    {/if}
-    <section>
-      <h2>Playlists</h2>
-      <AddList onadd={add} />
-      <ul class="shelf">
-        {#each all as l (l.id)}
-          <ListTile
-            list={l}
-            on={chosen.includes(l.id)}
-            onpick={() => toggle(l.id)}
-            onremove={mine.some((m) => m.id === l.id) ? () => remove(l.id) : undefined}
-          />
-        {/each}
-        {#if featuredState === 'loading' && !all.length}
-          {#each { length: 6 } as _}<li class="ghost"></li>{/each}
-        {/if}
-      </ul>
-      {#if featuredState === 'failed'}
-        <p class="note">As playlists prontas não carregaram. <button class="link" onclick={loadFeatured}>Tentar de novo</button></p>
-      {/if}
-      {#if pending}
-        <p class="note" aria-live="polite">Procurando os trechos das suas músicas. {playable >= 15 ? 'Já dá pra jogar.' : 'Leva alguns segundos.'}</p>
-      {:else if missed.length}
-        <details>
-          <summary>{missed.length === 1 ? '1 música ficou' : `${missed.length} músicas ficaram`} sem trecho e não {missed.length === 1 ? 'entra' : 'entram'} no jogo</summary>
-          <ul>
-            {#each missed as m}<li>{m.title} <span>{m.artist}</span></li>{/each}
-          </ul>
-        </details>
-      {/if}
+{/snippet}
+{#snippet chosenLists()}
+  <p class="sum num">
+    {#if picked.length === 1}<b>{listName(picked[0]!)}</b>, {songCount(songs)}
+    {:else if picked.length}<b>{picked.length} playlists</b>, {songCount(songs)}
+    {:else}Nenhuma playlist escolhida ainda{/if}
+  </p>
+{/snippet}
+{#snippet comeBackTo()}
+  {#if open}
+    <section class="back">
+      <p>
+        {#if open.solo}<b>Sua partida parou no meio.</b>
+        {:else}<b>A sala {open.code} continua aberta.</b>
+          {open.players.length ? `${new Intl.ListFormat('pt-BR').format(open.players)} ${open.players.length > 1 ? 'estão' : 'está'} lá.` : 'As playlists estão guardadas.'}{/if}
+      </p>
+      <button class="btn main" onclick={comeBack}>{open.solo ? 'Continuar' : 'Voltar pra sala'}</button>
+      <button
+        class="icon-btn"
+        aria-label="Esquecer essa sala"
+        onclick={() => {
+          store.saveRoom('')
+          open = null
+        }}><Icon name="x" size={20} /></button
+      >
     </section>
-
-    <ModePicker value={settings.mode} onpick={(mode) => set({ mode })} />
-
-    <SettingsPicker value={settings} onset={set} />
-
-    <section>
-      <h2>Te passaram um código?</h2>
-      <form class="field code" onsubmit={join}>
-        <input
-          bind:value={code}
-          maxlength="4"
-          autocomplete="off"
-          autocapitalize="characters"
-          spellcheck="false"
-          placeholder="ABCD"
-          aria-label="Código da sala"
+  {/if}
+{/snippet}
+{#snippet playlists()}
+  <section>
+    <h2>Playlists</h2>
+    <AddList onadd={add} />
+    <ul class="shelf">
+      {#each all as l (l.id)}
+        <ListTile
+          list={l}
+          on={chosen.includes(l.id)}
+          onpick={() => toggle(l.id)}
+          onremove={mine.some((m) => m.id === l.id) ? () => remove(l.id) : undefined}
         />
-        <button class="btn" disabled={code.trim().length !== 4 || !!busy}>{busy === 'code' ? 'Abrindo…' : 'Entrar'}</button>
-      </form>
-    </section>
-  </main>
-
+      {/each}
+      {#if featuredState === 'loading' && !all.length}
+        {#each { length: 6 } as _}<li class="ghost"></li>{/each}
+      {/if}
+    </ul>
+    {#if featuredState === 'failed'}
+      <p class="note">As playlists prontas não carregaram. <button class="link" onclick={loadFeatured}>Tentar de novo</button></p>
+    {/if}
+    {#if pending}
+      <p class="note" aria-live="polite">Procurando os trechos das suas músicas. {playable >= 15 ? 'Já dá pra jogar.' : 'Leva alguns segundos.'}</p>
+    {:else if missed.length}
+      <details>
+        <summary>{missed.length === 1 ? '1 música ficou' : `${missed.length} músicas ficaram`} sem trecho e não {missed.length === 1 ? 'entra' : 'entram'} no jogo</summary>
+        <ul>
+          {#each missed as m}<li>{m.title} <span>{m.artist}</span></li>{/each}
+        </ul>
+      </details>
+    {/if}
+  </section>
+{/snippet}
+{#snippet joinForm()}
+  <form class="field code" onsubmit={join}>
+    <input
+      bind:value={code}
+      maxlength="4"
+      autocomplete="off"
+      autocapitalize="characters"
+      spellcheck="false"
+      placeholder="ABCD"
+      aria-label="Código da sala"
+    />
+    <button class="btn" disabled={code.trim().length !== 4 || !!busy}>{busy === 'code' ? 'Abrindo…' : 'Entrar'}</button>
+  </form>
+{/snippet}
+{#snippet dock()}
   <div class="dock">
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     {#if removed}
@@ -280,11 +278,7 @@
         <button class="btn main" disabled={!name.trim() || !!busy}>{busy ? 'Criando…' : 'Criar sala'}</button>
       </form>
     {:else}
-      <p class="sum num">
-        {#if picked.length === 1}<b>{listName(picked[0]!)}</b>, {songCount(songs)}
-        {:else if picked.length}<b>{picked.length} playlists</b>, {songCount(songs)}
-        {:else}Nenhuma playlist escolhida ainda{/if}
-      </p>
+      {#if !desktop.current}{@render chosenLists()}{/if}
       <div class="go">
         <button class={['btn', { main: !soloOk }]} disabled={!!busy} onclick={askName}>
           <Icon name="people" />Criar sala
@@ -295,7 +289,54 @@
       </div>
     {/if}
   </div>
-</div>
+{/snippet}
+
+{#if desktop.current}
+  <div class="desk">
+    <main>
+      <div class="top">
+        <h1>Cuebit</h1>
+        <p>Adivinhe as músicas da sua playlist pelo trecho.</p>
+        {@render joinForm()}
+      </div>
+      {@render comeBackTo()}
+      {@render playlists()}
+      <ModePicker value={settings.mode} onpick={(mode) => set({ mode })} />
+    </main>
+    <aside aria-label="Sua partida">
+      <div class="setup">
+        <div class="now">
+          {@render art()}
+          <h2>{MODES[settings.mode].name}</h2>
+          {@render chosenLists()}
+        </div>
+        <SettingsPicker value={settings} onset={set} />
+      </div>
+      {@render dock()}
+    </aside>
+  </div>
+{:else}
+  <div class="home">
+    <header>
+      {@render art()}
+      <div class="intro">
+        <h1>Cuebit</h1>
+        <p>Coloque sua playlist do YouTube ou do Spotify e adivinhe as músicas pelo trecho. Sozinho ou contra quem acha que conhece mais.</p>
+      </div>
+    </header>
+    <main>
+      {@render comeBackTo()}
+      {@render playlists()}
+      <ModePicker value={settings.mode} onpick={(mode) => set({ mode })} />
+      <SettingsPicker value={settings} onset={set} />
+      <section>
+        <h2>Te passaram um código?</h2>
+        {@render joinForm()}
+      </section>
+    </main>
+    {@render dock()}
+  </div>
+{/if}
 
 <style>
   header {
@@ -461,36 +502,90 @@
     flex: 1;
     padding: 0 0.8em;
   }
-  @media (min-width: 960px) {
-    .home {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    }
-    header {
-      position: sticky;
-      top: 0;
-      grid-row: 1 / 3;
-      height: 100svh;
-      padding-bottom: 48px;
-    }
-    .covers {
-      mask-image: linear-gradient(90deg, #000 62%, transparent);
-    }
-    h1 {
-      font-size: min(12vw, 10.5rem);
-    }
-    .intro p {
-      font-size: 1.25rem;
-    }
-    main {
-      max-width: 720px;
-      padding-top: 56px;
-    }
-    .dock {
-      max-width: 720px;
-      background: linear-gradient(transparent, rgb(16 14 20 / 0.8) 30%);
-      backdrop-filter: none;
-      padding-top: 36px;
-    }
+  :global(.lite) .covers img {
+    animation: none;
+  }
+  :global(.lite) .dock {
+    background: rgb(16 14 20 / 0.97);
+    backdrop-filter: none;
+  }
+
+  /* Desktop: the library on the left, the game being set up always in sight on the right. */
+  .desk {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 400px;
+    max-width: 1760px;
+    margin: 0 auto;
+  }
+  .desk main {
+    align-content: start;
+    gap: 40px;
+    padding: 28px 48px 64px;
+  }
+  .top {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+  }
+  .top h1 {
+    margin: 0;
+    font-size: 2.25rem;
+    line-height: 1;
+  }
+  .top p {
+    flex: 1;
+    min-width: 0;
+    color: var(--soft);
+  }
+  .top .code {
+    flex: none;
+    width: 220px;
+  }
+  .desk .shelf {
+    grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+    gap: 24px 18px;
+  }
+  .desk aside {
+    position: sticky;
+    top: 0;
+    display: flex;
+    flex-direction: column;
+    height: 100svh;
+    background: rgb(16 14 20 / 0.5);
+  }
+  .setup {
+    flex: 1;
+    min-height: 0;
+    padding: 0 28px 28px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  .setup > :global(section) {
+    margin-top: 24px;
+  }
+  .now {
+    position: relative;
+    z-index: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    height: clamp(180px, 32svh, 320px);
+    margin: 0 -28px;
+    padding: 0 28px;
+  }
+  .now h2 {
+    font-size: 1.875rem;
+    font-weight: 800;
+  }
+  .now .sum {
+    margin: 6px 0 0;
+    color: #fff;
+  }
+  .desk .dock {
+    position: static;
+    padding: 16px 28px 24px;
+    background: none;
+    backdrop-filter: none;
+    border-top: 1px solid var(--line);
   }
 </style>

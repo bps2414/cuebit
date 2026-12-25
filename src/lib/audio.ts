@@ -17,7 +17,8 @@ function context(): AudioContext {
     // Keeps playing on iPhones with the silent switch on.
     const session = (navigator as { audioSession?: { type: string } }).audioSession
     if (session) session.type = 'playback'
-    ctx = new AudioContext({ latencyHint: 'balanced' })
+    // A long buffer survives a busy processor; the delay it adds is discounted when a song starts.
+    ctx = new AudioContext({ latencyHint: 'playback' })
     out = ctx.createGain()
     out.gain.value = volume ** 2
     meter = ctx.createAnalyser()
@@ -25,7 +26,8 @@ function context(): AudioContext {
     meter.smoothingTimeConstant = 0.7
     bins = new Uint8Array(meter.frequencyBinCount)
     out.connect(meter).connect(ctx.destination)
-    ctx.onstatechange = () => listeners.forEach((fn) => fn())
+    const mine = ctx
+    ctx.onstatechange = () => ctx === mine && listeners.forEach((fn) => fn())
   }
   return ctx
 }
@@ -33,7 +35,36 @@ function context(): AudioContext {
 /** Must run inside a tap or key press; browsers keep audio locked until then. */
 export function unlock() {
   const c = context()
-  if (c.state !== 'running') void c.resume()
+  if (c.state !== 'running') void c.resume().catch(() => {})
+}
+/** Calls and screen locks pause the audio; most browsers let it come back without a new tap. */
+export function wake() {
+  if (ctx && ctx.state !== 'running') void ctx.resume().catch(() => {})
+}
+let lastTime = -1
+let lastCheck = 0
+/**
+ * Some phones lose the speaker and leave the context "running" with its clock frozen, silent for good.
+ * Checked now and then while music should be playing; true means it was frozen and a new context took over.
+ */
+export function revive(): boolean {
+  if (!ctx || ctx.state !== 'running' || !current) {
+    lastTime = -1
+    return false
+  }
+  // Checks that pile up after a hiccup are too close together to tell anything.
+  if (performance.now() - lastCheck < 1000) return false
+  lastCheck = performance.now()
+  const frozen = ctx.currentTime === lastTime
+  lastTime = ctx.currentTime
+  if (!frozen) return false
+  const dead = ctx
+  ctx = null
+  current = null
+  lastTime = -1
+  void dead.close().catch(() => {})
+  unlock()
+  return true
 }
 export const isRunning = () => ctx?.state === 'running'
 export function onAudioState(fn: () => void) {
@@ -51,7 +82,7 @@ export function setVolume(v: number) {
 export function preload(url: string): Promise<AudioBuffer | null> {
   let job = buffers.get(url)
   if (!job) {
-    job = fetch(url, { signal: AbortSignal.timeout(7000) })
+    job = fetch(url, { signal: AbortSignal.timeout(25_000) })
       .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
       .then((data) => context().decodeAudioData(data))
       .catch(() => {
@@ -59,16 +90,32 @@ export function preload(url: string): Promise<AudioBuffer | null> {
         return null
       })
     buffers.set(url, job)
-    // Decoded clips take about 10 MB each; two rounds, of up to two songs, are enough.
-    for (const key of buffers.keys()) if (buffers.size > 4) buffers.delete(key)
   }
   return job
 }
+/** Decoded clips take about 10 MB each, so only the ones still needed stay in memory. */
+export function keep(urls: string[]) {
+  for (const url of buffers.keys()) if (!urls.includes(url)) buffers.delete(url)
+}
 
+const flipped = new WeakMap<AudioBuffer, AudioBuffer>()
 function reversed(buffer: AudioBuffer): AudioBuffer {
-  const copy = context().createBuffer(buffer.numberOfChannels, buffer.length, buffer.sampleRate)
-  for (let c = 0; c < buffer.numberOfChannels; c++) copy.copyToChannel(buffer.getChannelData(c).slice().reverse(), c)
+  let copy = flipped.get(buffer)
+  if (!copy) {
+    copy = context().createBuffer(buffer.numberOfChannels, buffer.length, buffer.sampleRate)
+    for (let c = 0; c < buffer.numberOfChannels; c++) {
+      const data = copy.getChannelData(c)
+      data.set(buffer.getChannelData(c))
+      data.reverse()
+    }
+    flipped.set(buffer, copy)
+  }
   return copy
+}
+/** Does the heavy work of a round before it starts, so the first note does not stutter. */
+export async function ready(urls: string[], twist: Twist) {
+  const clips = await Promise.all(urls.map((u) => preload(u).then((b) => b ?? preload(u))))
+  if (twist.reverse) for (const clip of clips) if (clip) reversed(clip)
 }
 
 export function stop(fade = 0.25) {
@@ -96,7 +143,8 @@ export async function play(urls: string[], twist: Twist | null, start: number, e
   const rate = twist?.rate ?? 1
   const gain = c.createGain()
   // Counting the speaker delay is what keeps two phones side by side in step.
-  const late = elapsed() + (c.outputLatency || c.baseLatency || 0)
+  // Some phones report nonsense, hence the ceiling.
+  const late = elapsed() + Math.min(0.5, c.outputLatency || c.baseLatency || 0)
   const at = c.currentTime + Math.max(0, -late)
   const loud = clips.length > 1 ? 0.55 : 1
   gain.gain.setValueAtTime(0, at)

@@ -10,6 +10,13 @@
   }
 </script>
 
+<svelte:window
+  onkeydown={(e) => {
+    const typing = e.target instanceof HTMLInputElement && e.target.type !== 'range'
+    if (e.key.toLowerCase() === 'm' && !typing && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) set(v ? 0 : before)
+  }}
+/>
+
 <div class="volume">
   <button class="icon-btn" onclick={() => set(v ? 0 : before)} aria-label={v ? 'Silenciar' : 'Ligar o som'}>
     <Icon name={v ? 'sound' : 'mute'} />

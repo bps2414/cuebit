@@ -3,14 +3,14 @@ import type { ListSummary, Settings } from '../../shared/types.ts'
 
 const read = <T>(key: string, fallback: T): T => {
   try {
-    return JSON.parse(localStorage.getItem(`refrao:${key}`) ?? 'null') ?? fallback
+    return JSON.parse(localStorage.getItem(`cuebit:${key}`) ?? 'null') ?? fallback
   } catch {
     return fallback
   }
 }
 const write = (key: string, value: unknown) => {
   try {
-    localStorage.setItem(`refrao:${key}`, JSON.stringify(value))
+    localStorage.setItem(`cuebit:${key}`, JSON.stringify(value))
   } catch {
     // Private mode or full storage: the game still works, it just forgets.
   }
@@ -26,7 +26,11 @@ export const loadLists = () => read<ListSummary[]>('lists', [])
 export const saveLists = (lists: ListSummary[]) => write('lists', lists)
 export const loadChosen = () => read<string[]>('chosen', [])
 export const saveChosen = (ids: string[]) => write('chosen', ids)
-export const loadSettings = () => read<Partial<Settings>>('settings', {})
+export const loadSettings = () => {
+  const { mode, ...rest } = read<Partial<Settings>>('settings', {})
+  // The saved mode may be gone in a newer version.
+  return mode && mode in MODES ? { ...rest, mode } : rest
+}
 export const saveSettings = (s: Partial<Settings>) => write('settings', s)
 export const loadVolume = () => read('volume', 0.7)
 export const saveVolume = (v: number) => write('volume', v)
@@ -45,7 +49,8 @@ export function updateRecord(s: Settings, score: number): number {
   const mode: Mode = MODES[s.mode]
   const speed = mode.calm ? 'off' : s.speed
   const level = mode.hard || mode.twist.muffle === 'open' ? 'fixed' : s.level
-  const key = `record:${s.mode}:${s.rounds}:${s.seconds}:${speed}:${s.hints}:${level}`
+  const rounds = mode.rule === 'lives' ? 'all' : s.rounds
+  const key = `record:${s.mode}:${rounds}:${s.seconds}:${speed}:${s.hints}:${level}`
   const best = read(key, 0)
   if (score > best) write(key, score)
   return best

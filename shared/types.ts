@@ -168,5 +168,6 @@ export const songLink = (vid: string) =>
 
 export const songCount = (n: number) => (n === 1 ? '1 música' : `${n} músicas`)
 
-export const coverUrl = (md5: string, size: number) =>
-  `https://cdn-images.dzcdn.net/images/cover/${md5}/${size}x${size}-000000-80-0-0.jpg`
+/** Deezer covers are stored as a hash and come in any size; other catalogues can store a full address. */
+export const coverUrl = (cover: string, size: number) =>
+  cover.startsWith('https:') ? cover : `https://cdn-images.dzcdn.net/images/cover/${cover}/${size}x${size}-000000-80-0-0.jpg`

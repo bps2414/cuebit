@@ -1,0 +1,49 @@
+# How it works
+
+```
+browser (src/)  --HTTP-->  Worker (worker/index.ts)  -->  Playlist object, one per playlist
+       |                                              -->  Room object, one per room
+       +------------- WebSocket ------------------------------^
+       +------------- clips and covers, straight from Deezer
+```
+
+| Folder | What is in it |
+|---|---|
+| `shared/` | Types, modes and messages used by both sides |
+| `worker/sources/` | Where playlists come from: one file per site |
+| `worker/deezer.ts` | The catalogue: finds a clip for a song, refreshes its link, judges typed answers |
+| `worker/playlist.ts` | `Playlist`: keeps the tracks of one playlist and their matches |
+| `worker/room.ts` | `Room`: rules, clock, points |
+| `src/` | The site, in Svelte 5 |
+
+## From a link to a clip
+
+1. `POST /api/playlists` hands the link to `parseLink`, which asks each source in turn.
+2. The `Playlist` object with that id fetches the tracks and saves them. It reads the source again after 6 hours.
+3. `match()` looks each track up on Deezer, 24 at a time because the free plan limits outside requests per call. An alarm continues with the rest.
+4. Deezer links expire in about 15 minutes, so `freshPreview()` asks for a new one right before each round.
+
+## A game
+
+`build()` draws the whole game at the start. Then each round goes through these phases:
+
+`lobby` → `load` → `play` → `reveal` → `load` … → `end`
+
+- **load**: the server sends the link and waits until everybody has decoded the clip, or 8 seconds.
+- **play**: `startAt` and `endsAt` are in server time. Each browser works out its offset with a few pings and starts the clip at the right spot, even when it arrives late.
+- **reveal**: points are given and the next clip starts loading.
+
+After each change the server sends everybody a full `Snapshot`, so reconnecting needs nothing special. Rooms are deleted after a day without anyone.
+
+## Modes
+
+A mode in `shared/modes.ts` is a **rule** (how points work, handled in `reveal()` and `pick()` in `worker/room.ts`) plus a **twist** (how the clip sounds and what is asked). A mode that combines existing ones needs only an entry in that file, and optionally a style for its name in `src/lib/ModePicker.svelte`.
+
+## Sound
+
+`src/lib/audio.ts` uses Web Audio, since speed, reversing and muffling need it. What keeps weak phones playing:
+
+- a long output buffer, whose delay is discounted when a clip starts;
+- clips are decoded and reversed before the round, and dropped from memory when it is over;
+- `revive()` notices an audio clock that froze and replaces the context;
+- `lite` turns off blurs and the pulse when the device is slow.

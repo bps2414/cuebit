@@ -1,8 +1,7 @@
 import { DurableObject } from 'cloudflare:workers'
 import type { ListDetail, ListSummary } from '../shared/types.ts'
 import { match, QuotaError } from './deezer.ts'
-import { fetchSpotify, isSpotifyId } from './spotify.ts'
-import { fetchPlaylist } from './youtube.ts'
+import { sourceOf } from './sources/index.ts'
 
 const FRESH_MS = 6 * 3600_000
 // The free plan allows 50 external subrequests per invocation. A track costs up to 3 and loading
@@ -22,7 +21,7 @@ export interface PoolTrack {
 type Meta = { id: string; title: string; at: number; truncated: boolean; matcher?: number }
 type Row = { vid: string; title: string; artist: string; seconds: number; tries: number }
 
-/** One per YouTube or Spotify playlist: caches its tracks and their Deezer matches. */
+/** One per playlist, whatever its source: caches its tracks and their Deezer matches. */
 export class Playlist extends DurableObject<Env> {
   private sql = this.ctx.storage.sql
   private working: Promise<void> | null = null
@@ -46,7 +45,8 @@ export class Playlist extends DurableObject<Env> {
   private async doLoad(id: string): Promise<ListSummary | { error: string }> {
     const meta = this.meta
     if (!meta || Date.now() - meta.at > FRESH_MS) {
-      const list = await (isSpotifyId(id) ? fetchSpotify(id) : fetchPlaylist(id)).catch((e) => {
+      const source = sourceOf(id)
+      const list = await source.fetch(id).catch((e) => {
         console.error('import', id, String(e))
         return undefined
       })
@@ -63,7 +63,7 @@ export class Playlist extends DurableObject<Env> {
       } else if (!meta) {
         return list === null
           ? { error: 'Não consegui abrir essa playlist. Confira se ela é pública ou não listada.' }
-          : { error: `O ${isSpotifyId(id) ? 'Spotify' : 'YouTube'} não respondeu agora. Tente de novo em instantes.` }
+          : { error: `O ${source.name} não respondeu agora. Tente de novo em instantes.` }
       }
     }
     const current = this.meta!

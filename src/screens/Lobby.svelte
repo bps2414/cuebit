@@ -5,6 +5,7 @@
   import { MODES } from '../../shared/modes.ts'
   import AddList from '../lib/AddList.svelte'
   import { getFeatured, listName } from '../lib/api.ts'
+  import { desktop } from '../lib/device.svelte.ts'
   import type { Game } from '../lib/game.svelte.ts'
   import Icon from '../lib/Icon.svelte'
   import ListTile from '../lib/ListTile.svelte'
@@ -60,7 +61,7 @@
   }
   async function share() {
     try {
-      if (navigator.share && matchMedia('(pointer: coarse)').matches) return await navigator.share({ title: 'Refrão', text: `Entra na minha sala: ${snap.code}`, url: link })
+      if (navigator.share && matchMedia('(pointer: coarse)').matches) return await navigator.share({ title: 'Cuebit', text: `Entra na minha sala: ${snap.code}`, url: link })
       await navigator.clipboard.writeText(link)
       copied = true
       setTimeout(() => (copied = false), 2000)
@@ -70,71 +71,65 @@
   }
 </script>
 
-<div class="lobby">
-  <header>
-    <button class="icon-btn" onclick={() => go('/')} aria-label="Sair da sala"><Icon name="back" /></button>
-    <div class="invite">
-      <div>
-        <h1 aria-label="Código da sala: {snap.code.split('').join(' ')}">{snap.code}</h1>
-        <p>Quem tiver o código ou o link entra e coloca a própria playlist.</p>
-        <button class="btn main" onclick={share}><Icon name="share" size={20} />{copied ? 'Link copiado' : 'Mandar o link'}</button>
-        {#if onreview}<button class="btn" onclick={onreview}>Ver último resultado</button>{/if}
-      </div>
-      <div class="qr" role="img" aria-label="QR code do link da sala">{@html qr}</div>
+{#snippet invite()}
+  <div class="invite">
+    <div>
+      <h1 aria-label="Código da sala: {snap.code.split('').join(' ')}">{snap.code}</h1>
+      <p>Quem tiver o código ou o link entra e coloca a própria playlist.</p>
+      <button class="btn main" onclick={share}><Icon name="share" size={20} />{copied ? 'Link copiado' : 'Mandar o link'}</button>
+      {#if onreview}<button class="btn" onclick={onreview}>Ver último resultado</button>{/if}
     </div>
-  </header>
-
-  <main>
-    <section>
-      <h2>O gosto de cada um</h2>
-      <ul class="people">
-        {#each people as p (p.n)}
-          {const lists = $derived(snap.lists.filter((l) => l.owner === p.n))}
-          <li class={{ off: !p.on }}>
-            <div class="who">
-              <strong>{p.name}{p.n === snap.me ? ' (você)' : ''}</strong>
-              <span class={{ ready: p.ready }}>
-                {#if !p.on}saiu{:else if p.ready}<Icon name="check" size={18} /> pronto{:else}escolhendo{/if}
+    <div class="qr" role="img" aria-label="QR code do link da sala">{@html qr}</div>
+  </div>
+{/snippet}
+{#snippet everyone()}
+  <section>
+    <h2>O gosto de cada um</h2>
+    <ul class="people">
+      {#each people as p (p.n)}
+        {const lists = $derived(snap.lists.filter((l) => l.owner === p.n))}
+        <li class={{ off: !p.on }}>
+          <div class="who">
+            <strong>{p.name}{p.n === snap.me ? ' (você)' : ''}</strong>
+            <span class={{ ready: p.ready }}>
+              {#if !p.on}saiu{:else if p.ready}<Icon name="check" size={18} /> pronto{:else}escolhendo{/if}
+            </span>
+          </div>
+          {#each lists as l (l.id)}
+            <div class="list">
+              <span class="strip" aria-hidden="true">
+                {#each l.covers as c}<img src={coverUrl(c, 120)} alt="" width="56" height="56" />{/each}
               </span>
+              <a href={listLink(l.id)} target="_blank" rel="noreferrer">
+                {listName(l)}<small class="num">{songCount(l.total)}</small>
+              </a>
+              {#if p.n === snap.me || !p.on}
+                <button class="icon-btn" onclick={() => game.send({ t: 'removeList', id: l.id, owner: p.n })} aria-label="Tirar {listName(l)}"><Icon name="x" size={20} /></button>
+              {/if}
             </div>
-            {#each lists as l (l.id)}
-              <div class="list">
-                <span class="strip" aria-hidden="true">
-                  {#each l.covers as c}<img src={coverUrl(c, 120)} alt="" width="56" height="56" />{/each}
-                </span>
-                <a href={listLink(l.id)} target="_blank" rel="noreferrer">
-                  {listName(l)}<small class="num">{songCount(l.total)}</small>
-                </a>
-                {#if p.n === snap.me || !p.on}
-                  <button class="icon-btn" onclick={() => game.send({ t: 'removeList', id: l.id, owner: p.n })} aria-label="Tirar {listName(l)}"><Icon name="x" size={20} /></button>
-                {/if}
-              </div>
-            {:else}
-              <p class="none">{p.n === snap.me ? 'Coloque a sua aqui embaixo.' : 'Ainda sem playlist.'}</p>
-            {/each}
-          </li>
-        {/each}
-      </ul>
-    </section>
-
-    <section>
-      <h2>Sua playlist</h2>
-      <AddList onadd={add} />
-      <ul class="shelf">
-        {#each shelf as l (l.id)}<ListTile list={l} on={owns(l.id)} onpick={() => toggle(l)} />{/each}
-      </ul>
-      {#if shelfState === 'loading'}<p class="none">Carregando as playlists prontas…</p>
-      {:else if shelfState === 'failed'}
-        <p class="none">As playlists prontas não carregaram.</p>
-        <button class="btn retry" onclick={loadShelf}>Tentar de novo</button>
-      {/if}
-    </section>
-
-    <ModePicker value={snap.settings.mode} onpick={(mode) => game.send({ t: 'settings', settings: { mode } })} />
-
-    <SettingsPicker value={snap.settings} room onset={(settings) => game.send({ t: 'settings', settings })} />
-  </main>
-
+          {:else}
+            <p class="none">{p.n === snap.me ? 'Coloque a sua aqui embaixo.' : 'Ainda sem playlist.'}</p>
+          {/each}
+        </li>
+      {/each}
+    </ul>
+  </section>
+{/snippet}
+{#snippet playlists()}
+  <section>
+    <h2>Sua playlist</h2>
+    <AddList onadd={add} />
+    <ul class="shelf">
+      {#each shelf as l (l.id)}<ListTile list={l} on={owns(l.id)} onpick={() => toggle(l)} />{/each}
+    </ul>
+    {#if shelfState === 'loading'}<p class="none">Carregando as playlists prontas…</p>
+    {:else if shelfState === 'failed'}
+      <p class="none">As playlists prontas não carregaram.</p>
+      <button class="btn retry" onclick={loadShelf}>Tentar de novo</button>
+    {/if}
+  </section>
+{/snippet}
+{#snippet dock()}
   <div class="dock">
     <p aria-live="polite">
       {#if block}{block}
@@ -146,7 +141,42 @@
       {#if me.ready}Mudei de ideia{:else}<Icon name="check" size={20} />Concordo, vamos{/if}
     </button>
   </div>
-</div>
+{/snippet}
+
+{#if desktop.current}
+  <div class="desk">
+    <main>
+      <div class="top">
+        <button class="icon-btn" onclick={() => go('/')} aria-label="Sair da sala"><Icon name="back" /></button>
+        <p>Coloque a sua playlist e combinem o modo. Tudo que alguém muda aparece pra todos.</p>
+      </div>
+      {@render playlists()}
+      <ModePicker value={snap.settings.mode} onpick={(mode) => game.send({ t: 'settings', settings: { mode } })} />
+      <SettingsPicker value={snap.settings} room onset={(settings) => game.send({ t: 'settings', settings })} />
+    </main>
+    <aside aria-label="Sala">
+      <div class="setup">
+        {@render invite()}
+        {@render everyone()}
+      </div>
+      {@render dock()}
+    </aside>
+  </div>
+{:else}
+  <div class="lobby">
+    <header>
+      <button class="icon-btn" onclick={() => go('/')} aria-label="Sair da sala"><Icon name="back" /></button>
+      {@render invite()}
+    </header>
+    <main>
+      {@render everyone()}
+      {@render playlists()}
+      <ModePicker value={snap.settings.mode} onpick={(mode) => game.send({ t: 'settings', settings: { mode } })} />
+      <SettingsPicker value={snap.settings} room onset={(settings) => game.send({ t: 'settings', settings })} />
+    </main>
+    {@render dock()}
+  </div>
+{/if}
 
 <style>
   .lobby {
@@ -305,10 +335,70 @@
       align-items: center;
     }
   }
-  @media (min-width: 1200px) {
-    .dock {
-      margin-bottom: 20px;
-      border-radius: 28px;
-    }
+  :global(.lite) .dock {
+    background: rgb(16 14 20 / 0.97);
+    backdrop-filter: none;
+  }
+
+  /* Desktop: what to play on the left, the room and its people always in sight on the right. */
+  .desk {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 400px;
+    max-width: 1760px;
+    margin: 0 auto;
+  }
+  .desk main {
+    align-content: start;
+    gap: 40px;
+    padding: 28px 48px 64px;
+  }
+  .top {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-left: -12px;
+    color: var(--soft);
+  }
+  .desk .shelf {
+    grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+    gap: 24px 18px;
+  }
+  .desk aside {
+    position: sticky;
+    top: 0;
+    display: flex;
+    flex-direction: column;
+    height: 100svh;
+    background: rgb(16 14 20 / 0.5);
+  }
+  .setup {
+    flex: 1;
+    min-height: 0;
+    padding: 28px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  .desk .invite {
+    align-items: flex-start;
+    gap: 16px;
+    margin: 0 0 36px;
+  }
+  .desk h1 {
+    font-size: 4rem;
+  }
+  .desk .invite p {
+    margin: 10px 0 16px;
+    font-size: 1rem;
+  }
+  .desk .qr {
+    width: 128px;
+  }
+  .desk .dock {
+    position: static;
+    grid-template-columns: 1fr;
+    padding: 16px 28px 24px;
+    background: none;
+    backdrop-filter: none;
+    border-top: 1px solid var(--line);
   }
 </style>

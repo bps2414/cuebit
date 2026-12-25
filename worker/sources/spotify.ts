@@ -1,14 +1,14 @@
-import type { YtPlaylist } from './youtube.ts'
+import type { Collection, Parsed, Source } from './types.ts'
 
 const HEADERS = {
   'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36',
 }
 const PREFIX = /^spotify-(playlist|album)-(\w{22})$/
 
-export const isSpotifyId = (id: string) => PREFIX.test(id)
+const isSpotifyId = (id: string) => PREFIX.test(id)
 
 /** Turns any Spotify link into an id such as spotify-playlist-37i9…; null when the text is not about Spotify. */
-export async function parseSpotify(input: string): Promise<{ id: string } | { error: string } | null> {
+async function parseSpotify(input: string): Promise<Parsed | null> {
   let text = input.trim()
   if (isSpotifyId(text)) return { id: text }
   const short = text.match(/https?:\/\/(?:spotify\.link|spoti\.fi|spotify\.app\.link)\/[\w-]+/)?.[0]
@@ -26,7 +26,7 @@ export async function parseSpotify(input: string): Promise<{ id: string } | { er
 }
 
 /** Reads the public embed page, which lists up to 100 songs without a login. Null when missing or private. */
-export async function fetchSpotify(id: string): Promise<YtPlaylist | null> {
+async function fetchSpotify(id: string): Promise<Collection | null> {
   const [, kind, key] = id.match(PREFIX)!
   const res = await fetch(`https://open.spotify.com/embed/${kind}/${key}`, { headers: HEADERS, signal: AbortSignal.timeout(12_000) })
   if (!res.ok && res.status !== 404) throw new Error(`spotify ${res.status}`)
@@ -39,4 +39,11 @@ export async function fetchSpotify(id: string): Promise<YtPlaylist | null> {
     .filter((t: any) => t.uri?.startsWith('spotify:track:') && t.title)
     .map((t: any) => ({ vid: t.uri.slice(14), title: t.title, artist: t.subtitle ?? '', seconds: Math.round((t.duration ?? 0) / 1000) }))
   return { title: entity.name ?? entity.title ?? 'Playlist', tracks, truncated: kind === 'playlist' && entity.trackList.length >= 100 }
+}
+
+export const spotify: Source = {
+  name: 'Spotify',
+  owns: isSpotifyId,
+  parse: parseSpotify,
+  fetch: fetchSpotify,
 }

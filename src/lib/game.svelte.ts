@@ -1,6 +1,7 @@
 import type { Twist } from '../../shared/modes.ts'
 import type { ClientMsg, ServerMsg, Snapshot } from '../../shared/types.ts'
 import * as audio from './audio.ts'
+import { measure } from './device.svelte.ts'
 import { addHeard, loadHeard, playerId } from './store.ts'
 
 /** Mirrors a room: the server owns the rules, this keeps the snapshot, the clock and the music in step. */
@@ -10,7 +11,7 @@ export class Game {
   notice = $state('')
   /** Bumped on every wrong typed guess, so the field can react. */
   misses = $state(0)
-  /** Server time, refreshed every frame while a round is on screen. */
+  /** Server time, refreshed ten times a second while a round is on screen; anything smoother is a CSS animation. */
   now = $state(Date.now())
   silent = $state(false)
   /** Why a solo game could not start; stays until one does. */
@@ -32,6 +33,8 @@ export class Game {
   private dead = false
   private heard = 0
   private beat = 0
+  private pulse = 0
+  private preloadTimer = 0
   private offAudio: () => void
 
   constructor(
@@ -40,17 +43,26 @@ export class Game {
   ) {
     this.offAudio = audio.onAudioState(() => {
       this.silent = !audio.isRunning()
-      if (audio.isRunning()) {
-        this.playing = ''
-        this.syncMusic()
-      }
+      if (audio.isRunning()) this.replay()
     })
     this.silent = !audio.isRunning()
     this.connect()
     this.loop()
     this.beat = window.setInterval(() => this.checkPulse(20_000), 12_000)
+    this.pulse = window.setInterval(() => audio.revive() && this.replay(), 1500)
     document.addEventListener('visibilitychange', this.wake)
+    // Any tap brings the sound back, not only the button that asks for it.
+    window.addEventListener('pointerdown', this.touch)
     window.addEventListener('online', this.wake)
+  }
+
+  private touch = () => {
+    if (this.silent) audio.unlock()
+  }
+  /** Starts the current song again at the point where it should be by now. */
+  private replay() {
+    this.playing = ''
+    this.syncMusic()
   }
 
   /** Phones drop sockets silently when the screen locks, so silence means reconnect. */
@@ -61,6 +73,7 @@ export class Game {
   }
   private wake = () => {
     if (document.hidden || this.dead || this.status === 'closed') return
+    audio.wake()
     this.retries = 0
     if (this.ws?.readyState !== WebSocket.OPEN) return this.reconnect()
     const asked = performance.now()
@@ -163,8 +176,18 @@ export class Game {
       const { song, second } = s.round.answer
       addHeard([song.vid, ...(second ? [second.vid] : [])])
     }
-    if (s.next && this.hears(s)) for (const url of [s.next.preview, s.next.preview2]) if (url) void audio.preload(url)
+    if (s.next && this.hears(s) && before?.next?.preview !== s.next.preview) {
+      const urls = [s.next.preview, s.next.preview2].filter((u) => u !== null)
+      // Decoding waits for the reveal to settle, so a weak phone does not do both at once.
+      clearTimeout(this.preloadTimer)
+      this.preloadTimer = window.setTimeout(() => urls.forEach((u) => void audio.preload(u)), 1200)
+    }
     this.syncMusic()
+  }
+
+  /** Server time right now, for animations that run on their own. */
+  clock() {
+    return Date.now() + this.offset
   }
 
   hears(s: Snapshot) {
@@ -177,6 +200,7 @@ export class Game {
     if (!s || !r) {
       if (this.playing) audio.stop(0.8)
       this.playing = ''
+      audio.keep([])
       return
     }
     const key = `${r.i}:${r.preview}`
@@ -186,8 +210,9 @@ export class Game {
       this.playing = ''
       if (this.readied === key) return
       this.readied = key
+      audio.keep(urls)
       const ready = () => this.send({ t: 'ready', i: r.i })
-      if (this.hears(s)) void Promise.all(urls.map((u) => audio.preload(u).then((b) => b ?? audio.preload(u)))).then(ready)
+      if (this.hears(s)) void audio.ready(urls, r.twist).then(ready)
       else ready()
       return
     }
@@ -205,7 +230,10 @@ export class Game {
     if (want === key) void this.listen(want, urls, r.twist, r.offset, () => (Date.now() + this.offset - r.startAt) / 1000, span)
     else {
       const from = Date.now()
-      void this.listen(want, urls, null, r.offset, () => (Date.now() - from) / 1000, span)
+      // What was heard backwards sits at the other end of the clip.
+      const heard = (r.twist.clip || span) * r.twist.rate
+      const start = r.twist.reverse ? Math.max(0, 29.5 - r.offset - heard) : r.offset
+      void this.listen(want, urls, null, start, () => (Date.now() - from) / 1000, span)
     }
   }
 
@@ -217,16 +245,17 @@ export class Game {
 
   private loop = () => {
     this.frame = requestAnimationFrame(this.loop)
+    if (this.snap?.phase === 'play') measure(performance.now())
     const s = this.snap
     if (!s?.round || (s.phase !== 'play' && s.phase !== 'reveal')) return
-    this.now = Date.now() + this.offset
-    if (s.phase === 'play') {
-      const left = Math.ceil((s.round.startAt - this.now) / 1000)
-      if (left !== this.lastSecond) {
-        if (left > 0 && left <= 3 && s.round.i === 0 && this.hears(s)) audio.sounds.tick()
-        this.lastSecond = left
-      }
-    }
+    const now = Date.now() + this.offset
+    const left = Math.ceil((s.round.startAt - now) / 1000)
+    // The countdown and the start are exact; the rest only moves numbers on the screen.
+    if (Math.abs(now - this.now) < 100 && left === this.lastSecond) return
+    this.now = now
+    if (left === this.lastSecond) return
+    this.lastSecond = left
+    if (s.phase === 'play' && left > 0 && left <= 3 && s.round.i === 0 && this.hears(s)) audio.sounds.tick()
   }
 
   leave() {
@@ -235,10 +264,14 @@ export class Game {
     clearTimeout(this.retryTimer)
     clearTimeout(this.noticeTimer)
     clearInterval(this.beat)
+    clearInterval(this.pulse)
+    clearTimeout(this.preloadTimer)
+    window.removeEventListener('pointerdown', this.touch)
     document.removeEventListener('visibilitychange', this.wake)
     window.removeEventListener('online', this.wake)
     this.offAudio()
     audio.stop()
+    audio.keep([])
     this.ws?.close(1000)
   }
 }

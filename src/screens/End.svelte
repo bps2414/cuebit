@@ -66,6 +66,7 @@
 </script>
 
 <div class="end">
+  <div class="result">
   <header>
     <FitTitle text={title} />
     <p class="num">
@@ -92,8 +93,6 @@
       <button class="btn" onclick={() => go('/')}>Início</button>
     </div>
   </header>
-
-  <main>
     {#if !snap.solo}
       <section>
         <h2>Placar</h2>
@@ -126,7 +125,9 @@
         </ul>
       </section>
     {/if}
+  </div>
 
+  <main>
     <section>
       <h2>As músicas</h2>
       <ol class="songs">
@@ -158,9 +159,17 @@
     margin: 0 auto;
     padding: max(56px, 11svh) var(--pad) 64px;
   }
+  .end,
+  .result {
+    display: grid;
+    align-content: start;
+    gap: 48px;
+  }
+  .result {
+    min-width: 0;
+  }
   header {
     container-type: inline-size;
-    margin-bottom: 52px;
   }
   header p {
     margin: 14px 0 24px;
@@ -169,10 +178,6 @@
   .go {
     display: flex;
     gap: 10px;
-  }
-  main {
-    display: grid;
-    gap: 48px;
   }
   section {
     min-width: 0;
@@ -269,19 +274,33 @@
     font-style: normal;
     font-weight: 700;
   }
-  @media (min-width: 900px) {
+  /* Desktop: the result stays put while the songs scroll. */
+  @media (min-width: 1024px) {
+    .end {
+      grid-template-columns: minmax(360px, 5fr) minmax(0, 7fr);
+      gap: 72px;
+      max-width: 1440px;
+      padding: 0 56px;
+    }
+    .result {
+      position: sticky;
+      top: 0;
+      align-content: safe center;
+      max-height: 100svh;
+      min-height: 100svh;
+      padding: 40px 0;
+      overflow-y: auto;
+      scrollbar-width: none;
+    }
     main {
-      grid-template-columns: 1fr 1fr;
-      grid-template-rows: auto auto 1fr;
-      gap: 48px 72px;
+      padding: 56px 0;
     }
-    main section:last-child {
-      grid-column: 2;
-      grid-row: 1 / 4;
+    .songs img {
+      width: 64px;
+      height: 64px;
     }
-    main section:only-child {
-      grid-column: 1 / 3;
-      grid-row: auto;
+    .songs b {
+      font-size: 1.125rem;
     }
   }
 </style>

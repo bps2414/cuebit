@@ -1,19 +1,55 @@
-# Refrão
+# Cuebit
 
-Quiz de música com playlists públicas do YouTube e do Spotify, sozinho ou em sala ao vivo. No ar em <https://refrao.xbryangamerjbb18.workers.dev>.
+[Português](README.pt-BR.md)
 
-- `worker/`: API e WebSocket. `Playlist` (um Durable Object por playlist) guarda as faixas e a prévia correspondente no Deezer; `Room` (um por sala) manda no relógio, nas regras e nos pontos.
-- `shared/modes.ts`: os modos. Cada um combina uma regra (`rule`) com um jeito de tocar e responder (`twist`).
-- `shared/featured.ts`: playlists prontas da tela inicial. Para trocar, edite o id e o nome e publique.
-- `src/`: cliente em Svelte 5.
+A quiz made of your own playlists. Paste a YouTube or Spotify playlist, hear a short clip, name the song. Play alone, or open a room where everybody brings their own playlist.
+
+**Play it: <https://cuebit.xbryangamerjbb18.workers.dev>** (the interface is in Portuguese for now)
+
+- 19 modes: classic, bank or risk it, co-op, two songs at once, backwards, muffled, covers only, type the name, sabotage, survival and more.
+- Rooms of up to 12 people with a 4-letter code or a QR code, and no accounts. Every phone plays the clip in step, or only the host's does.
+- Its own layouts for phones and for desktop, where the whole game can be played from the keyboard.
+- Weak phones are detected and get a lighter screen, which leaves the processor to the music.
+
+## Run it
+
+You need Node 24 and pnpm. No keys and no accounts.
 
 ```sh
 pnpm install
-pnpm run types     # tipos do Worker, uma vez
-pnpm run build && pnpm run dev:api   # API na 8787
-pnpm run dev:web   # site com proxy para a API
-pnpm run check
+pnpm run types                       # Worker types, once
+pnpm run build && pnpm run dev:api   # API on port 8787
+pnpm run dev:web                     # in another terminal: the site, proxied to the API
+```
+
+Before sending a change, run `pnpm run check`.
+
+## Put your own online
+
+It runs on Cloudflare Workers with Durable Objects, and fits the free plan.
+
+```sh
+pnpm exec wrangler login
 pnpm run deploy
 ```
 
-A leitura das playlists usa caminhos não oficiais, sem chave: a API interna do YouTube Music (`worker/youtube.ts`) e a página de embed do Spotify (`worker/spotify.ts`, até 100 faixas). Se um deles mudar, o conserto fica no arquivo correspondente.
+If your login has more than one Cloudflare account, put `CLOUDFLARE_ACCOUNT_ID=...` in a `.env` file.
+
+## Change it
+
+| I want to | Start at |
+|---|---|
+| change the playlists on the home screen | `shared/featured.ts` |
+| add or tune a mode | `shared/modes.ts` |
+| read playlists from another site | `worker/sources/` |
+| quiz about films, games, pictures, anything else | [docs/adding-media.md](docs/adding-media.md) |
+| understand how it works | [docs/architecture.md](docs/architecture.md) |
+| send a change | [CONTRIBUTING.md](CONTRIBUTING.md) |
+
+## Where the music comes from
+
+Playlists are read through unofficial, keyless paths: YouTube Music's internal API and Spotify's embed page (up to 100 songs). The clips are the public 30-second previews from Deezer, streamed from Deezer and never stored. Any of these can change without notice. This project is not affiliated with YouTube, Spotify or Deezer.
+
+## License
+
+[MIT](LICENSE)

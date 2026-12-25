@@ -1,4 +1,4 @@
-import type { YtTrack } from './youtube.ts'
+import type { SourceTrack } from './sources/types.ts'
 
 export interface Match {
   dz: number
@@ -61,7 +61,7 @@ const tidy = (s: string) =>
     .replace(/\s*[-–(\[]*\s*\b(sped ?up|speed ?up|slowed)\b.*$/i, '')
     .trim() || s
 
-export async function match(t: YtTrack): Promise<{ hit: Match | null; calls: number }> {
+export async function match(t: SourceTrack): Promise<{ hit: Match | null; calls: number }> {
   const parts = t.title.split(/\s[-–—]\s|\s*(?:\/\/|\|+)\s*|,\s/).map(strip).filter(Boolean)
   const whole = strip(t.title.replace(/[|/]+/g, ' '))
   const uploader = cleanArtist(t.artist)

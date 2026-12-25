@@ -751,7 +751,7 @@ export class Room extends DurableObject<Env> {
     let pts = 0
     if (choice === round.correct) {
       const { calm, rule }: Mode = MODES[s.settings.mode]
-      const speed = calm ? 'off' : s.settings.speed
+      const speed = calm || rule === 'first' ? 'off' : s.settings.speed
       const prize = { off: 0, light: 200, full: 500 }[speed]
       const streak = { off: 0, light: 20, full: 50 }[speed]
       pts = rule === 'steal' ? 500 : 1000 - prize + Math.round((prize * (1 - ms / span)) / 10) * 10 + Math.min(me.streak, 5) * streak

@@ -1,27 +1,15 @@
+import type { Collection, Parsed, Source, SourceTrack } from './types.ts'
+
 const ENDPOINT = 'https://music.youtube.com/youtubei/v1/browse?prettyPrint=false'
 const CONTEXT = { client: { clientName: 'WEB_REMIX', clientVersion: '1.20261201.01.00', hl: 'pt', gl: 'BR' } }
 const MAX_PAGES = 6
 
-export interface YtTrack {
-  vid: string
-  title: string
-  artist: string
-  seconds: number
-}
-export interface YtPlaylist {
-  title: string
-  tracks: YtTrack[]
-  truncated: boolean
-}
-
-export function parsePlaylistId(input: string): { id: string } | { error: string } {
+function parsePlaylistId(input: string): Parsed | null {
   const text = input.trim()
   let id = text.match(/[?&]list=([\w-]+)/)?.[1] ?? text.match(/\/browse\/VL([\w-]+)/)?.[1]
   if (!id && /^[\w-]{12,60}$/.test(text)) id = text.replace(/^VL/, '')
   if (!id) {
-    return /youtu/.test(text)
-      ? { error: 'Esse link é de um vídeo só. Abra a playlist e copie o link dela.' }
-      : { error: 'Não achei uma playlist do YouTube ou do Spotify nesse link.' }
+    return /youtu/.test(text) ? { error: 'Esse link é de um vídeo só. Abra a playlist e copie o link dela.' } : null
   }
   if (/^(LL|LM|WL)$/.test(id)) return { error: 'Curtidas e "Assistir mais tarde" são privadas. Use uma playlist pública ou não listada.' }
   if (/^RD(?!CLAK)/.test(id)) return { error: 'Mix automático muda pra cada pessoa. Use uma playlist salva.' }
@@ -44,8 +32,8 @@ function find(node: unknown, key: string, out: any[] = []): any[] {
 const runs = (column: any): string =>
   (column?.musicResponsiveListItemFlexColumnRenderer?.text?.runs ?? []).map((r: any) => r.text).join('')
 
-function parseTracks(node: unknown): YtTrack[] {
-  const tracks: YtTrack[] = []
+function parseTracks(node: unknown): SourceTrack[] {
+  const tracks: SourceTrack[] = []
   for (const item of find(node, 'musicResponsiveListItemRenderer')) {
     const vid = item.playlistItemData?.videoId
     const title = runs(item.flexColumns?.[0])
@@ -74,11 +62,11 @@ async function browse(body: object): Promise<any> {
 }
 
 /** Returns null when the playlist does not exist or is private. */
-export async function fetchPlaylist(id: string): Promise<YtPlaylist | null> {
+async function fetchPlaylist(id: string): Promise<Collection | null> {
   let page = await browse({ browseId: `VL${id}` })
   // Restrict to the playlist shelf so "suggested songs" never leak into the quiz.
   let node = find(page, 'musicPlaylistShelfRenderer')[0] ?? page
-  const seen = new Map<string, YtTrack>()
+  const seen = new Map<string, SourceTrack>()
   let token: string | undefined
   for (let n = 1; ; n++) {
     for (const t of parseTracks(node)) if (!seen.has(t.vid)) seen.set(t.vid, t)
@@ -89,4 +77,11 @@ export async function fetchPlaylist(id: string): Promise<YtPlaylist | null> {
   if (!seen.size) return null
   const header = find(page, 'musicResponsiveHeaderRenderer')[0]
   return { title: header?.title?.runs?.[0]?.text ?? 'Playlist', tracks: [...seen.values()], truncated: !!token }
+}
+
+export const youtube: Source = {
+  name: 'YouTube',
+  owns: () => true,
+  parse: async (input) => parsePlaylistId(input),
+  fetch: fetchPlaylist,
 }
