@@ -140,6 +140,13 @@ export const QUIZZES = {
   retrocesso: quiz('Jogos', 'Últimos 10 segundos', 'Volte no tempo, do resultado à primeira jogada, e identifique o jogo.', 'Reconstruir a partida'),
   manual: quiz('Jogos', 'Manual com defeito', 'Encontre a regra inventada e identifique o jogo. Acerte o título para pontuar.', 'Reconstruir a partida'),
   profissao: quiz('Jogos', 'Profissão misteriosa', 'Investigue um turno de trabalho e diga em qual jogo você está.', 'Explorar o jogo'),
+  poder: quiz('Anime', 'Lei do poder', 'Descubra o que faz uma habilidade funcionar. Cada experiência testa uma hipótese.', 'Decifrar as regras'),
+  dimensional: quiz('Anime', 'Intruso dimensional', 'Ache o elemento de outro universo e escolha de qual anime ele veio.', 'Explorar os mundos'),
+  fragmento: quiz('Anime', 'Falta um pedaço', 'Qual recorte completa a capa ilustrada? Compare os detalhes e escolha a peça.', 'Explorar os mundos'),
+  recrutamento: quiz('Anime', 'Recrutamento', 'Combine cada candidato com seu grupo na ordem da lista.', 'Decifrar as regras'),
+  isekai: quiz('Anime', 'Passaporte isekai', 'Investigue o mundo em que você acordou. Use até três perguntas para descobrir o anime.', 'Explorar os mundos'),
+  dupla: quiz('Anime', 'Dupla improvável', 'Reúna dois parceiros pela forma como suas habilidades se completam.', 'Decifrar as regras'),
+  tempoanime: quiz('Anime', 'Máquina do tempo', 'Coloque três animes na ordem de estreia na TV japonesa.', 'Explorar os mundos'),
 } satisfies Record<string, Mode & { category: string }>
 
 export const MODES = { ...MUSIC, ...QUIZZES }

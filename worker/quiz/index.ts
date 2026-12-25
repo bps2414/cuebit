@@ -2,9 +2,10 @@ import type { QuizId } from '../../shared/modes.ts'
 import { cluePoints, solution, type Question, type QuizReview, type QuizView, type Result } from '../../shared/quiz.ts'
 import { shuffle } from '../../shared/random.ts'
 import { jogos } from './jogos.ts'
+import { anime } from './anime.ts'
 import { series } from './series.ts'
 
-const bank: Record<QuizId, Question[]> = { ...jogos, ...series }
+const bank: Record<QuizId, Question[]> = { ...jogos, ...anime, ...series }
 
 export interface QuizRound {
   question: Question
