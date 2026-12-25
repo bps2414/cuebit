@@ -5,6 +5,7 @@
   import { level, unlock } from '../lib/audio.ts'
   import FitTitle from '../lib/FitTitle.svelte'
   import type { Game } from '../lib/game.svelte.ts'
+  import { roundHue } from '../lib/hue.ts'
   import Icon from '../lib/Icon.svelte'
   import Volume from '../lib/Volume.svelte'
 
@@ -103,7 +104,7 @@
     if (n >= 1 && n <= r.options.length) pick(n - 1)
   }
 
-  // The covers behind breathe with the low end of the song.
+  // The light behind breathes with the low end of the song.
   onMount(() => {
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches
     let frame = 0
@@ -125,12 +126,8 @@
   <div class="stage" aria-hidden="true">
     {#key `${r.i} ${r.preview}`}
       <div class="art" bind:this={art}>
-        {#if r.options[0]?.cover}
-          <!-- All four covers melted together: colour for the screen, no clue about which one it is. -->
-          <div class="mix">{#each r.options as o}<img src={coverUrl(o.cover!, 120)} alt="" />{/each}</div>
-        {:else}
-          <div class="mix">{#each snap.lists.flatMap((l) => l.covers).slice(0, 4) as c}<img src={coverUrl(c, 120)} alt="" />{/each}</div>
-        {/if}
+        <!-- Light only, unrelated to the song: any album art here would hint at the answer. -->
+        <div class="glow" style:--hue={roundHue(r.i)}></div>
         {#if answer && r.cover}<img class="sharp" src={coverUrl(r.cover, 1000)} alt="" />{/if}
       </div>
     {/key}
@@ -339,18 +336,14 @@
       opacity: 0;
     }
   }
-  .mix {
+  .glow {
     position: absolute;
-    inset: 0;
-    display: grid;
-    grid-template: 1fr 1fr / 1fr 1fr;
-    filter: blur(44px) saturate(1.25);
-    transform: scale(1.15);
-  }
-  .art .mix img {
-    position: static;
-    min-width: 0;
-    min-height: 0;
+    inset: -12%;
+    background:
+      radial-gradient(45% 50% at 30% 35%, oklch(0.62 0.19 var(--hue)), transparent),
+      radial-gradient(50% 45% at 75% 55%, oklch(0.55 0.17 calc(var(--hue) + 70)), transparent),
+      radial-gradient(60% 50% at 50% 85%, oklch(0.5 0.16 calc(var(--hue) - 60)), transparent);
+    transform: scale(calc(1 + (var(--swell, 1.08) - 1.08) * 5));
   }
   .art img {
     position: absolute;

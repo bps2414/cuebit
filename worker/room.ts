@@ -159,6 +159,7 @@ export function cleanSettings(base: Settings, input: Partial<Settings> | undefin
   if (HINT_CHOICES.includes(input?.hints as number)) s.hints = input!.hints!
   if (PAUSE_CHOICES.includes(input?.pause as number)) s.pause = input!.pause!
   if (input?.level === 'normal' || input?.level === 'hard') s.level = input.level
+  if (typeof input?.covers === 'boolean') s.covers = input.covers
   // Each player hears something different here, so one shared speaker cannot work.
   if (s.mode === 'sabotagem') s.sound = 'all'
   return s
@@ -577,7 +578,7 @@ export class Room extends DurableObject<Env> {
     }
     round.options = cards.map((t) => ({
       ...(twist.ask === 'artist' ? { title: t.artist, artist: '' } : { title: t.title, artist: twist.bare ? '' : t.artist }),
-      ...((!twist.bare || twist.ask === 'cover') && { cover: t.cover }),
+      ...(((!twist.bare && this.s!.settings.covers) || twist.ask === 'cover') && { cover: t.cover }),
     }))
     return round
   }

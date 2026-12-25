@@ -1,12 +1,13 @@
 <script lang="ts">
   import { coverUrl } from '../../shared/types.ts'
-  let { cover }: { cover: string | null } = $props()
+  let { cover, hue = 280 }: { cover: string | null; hue?: number } = $props()
 </script>
 
 <!-- The current cover, melted into light for the whole screen. -->
 <div class="backdrop" aria-hidden="true">
   {#key cover}
-    {#if cover}<div class="light" style:background-image="url({coverUrl(cover, 120)})"></div>{/if}
+    {#if cover}<div class="light" style:background-image="url({coverUrl(cover, 120)})"></div>
+    {:else}<div class="plain" style:--hue={hue}></div>{/if}
   {/key}
 </div>
 
@@ -24,6 +25,12 @@
     background-size: cover;
     background-position: center;
     filter: blur(64px) saturate(1.5) brightness(0.29);
+    animation: in 1.2s var(--ease);
+  }
+  .plain {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(160deg, oklch(0.32 0.09 var(--hue)), oklch(0.2 0.05 calc(var(--hue) + 50)));
     animation: in 1.2s var(--ease);
   }
   @keyframes in {

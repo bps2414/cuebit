@@ -62,6 +62,17 @@
         options={HINT_CHOICES.map((value) => ({ value, text: value ? String(value) : 'Sem' }))}
         onpick={(hints) => onset({ hints })}
       />
+      {#if mode.twist.ask !== 'cover' && mode.twist.ask !== 'type' && !mode.hard && !(levels && value.level === 'hard')}
+        <Segmented
+          label="Capinhas nas opções"
+          value={value.covers ? 'on' : 'off'}
+          options={[
+            { value: 'on', text: 'Mostrar' },
+            { value: 'off', text: 'Esconder' },
+          ]}
+          onpick={(v) => onset({ covers: v === 'on' })}
+        />
+      {/if}
       <Segmented label="Pausa entre as músicas" value={value.pause} options={plain(PAUSE_CHOICES, ' s')} onpick={(pause) => onset({ pause })} />
       {#if room && mode.rule !== 'sabotage'}
         <Segmented

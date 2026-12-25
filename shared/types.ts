@@ -35,13 +35,15 @@ export interface Settings {
   pause: number
   /** Hard hides covers and artists, offers six options and plays only a few seconds. */
   level: 'normal' | 'hard'
+  /** Small covers next to the options. */
+  covers: boolean
 }
 export const ROUND_CHOICES = [5, 10, 15, 20, 30, 50]
 export const SECOND_CHOICES = [5, 10, 15, 20, 30, 45]
 export const SPEED_CHOICES = ['off', 'light', 'full'] as const
 export const HINT_CHOICES = [0, 3, 5, 10]
 export const PAUSE_CHOICES = [4, 7, 12]
-export const DEFAULT_SETTINGS: Settings = { mode: 'classico', rounds: 10, seconds: 15, sound: 'all', speed: 'light', hints: 3, pause: 7, level: 'normal' }
+export const DEFAULT_SETTINGS: Settings = { mode: 'classico', rounds: 10, seconds: 15, sound: 'all', speed: 'light', hints: 3, pause: 7, level: 'normal', covers: true }
 
 export interface PublicPlayer {
   n: number
@@ -75,7 +77,7 @@ export interface Song {
 export interface Option {
   title: string
   artist: string
-  /** Absent on the hard level. */
+  /** Absent on the hard level or when covers are turned off. */
   cover?: string
 }
 export interface Pick {

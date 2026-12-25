@@ -6,6 +6,7 @@
   import Backdrop from '../lib/Backdrop.svelte'
   import { Game } from '../lib/game.svelte.ts'
   import { loadName, saveName, saveRoom } from '../lib/store.ts'
+  import { roundHue } from '../lib/hue.ts'
   import End from './End.svelte'
   import Lobby from './Lobby.svelte'
   import Round from './Round.svelte'
@@ -20,8 +21,12 @@
   let name = $state(loadName())
 
   const snap = $derived(game?.snap ?? null)
+  // While a song plays no album art is on screen, not even the playlist's own: it could be the answer.
+  const guessing = $derived(!!snap && (snap.phase === 'load' || snap.phase === 'play'))
   const cover = $derived(
-    snap?.round?.cover ??
+    guessing
+      ? null
+      : snap?.round?.cover ??
       (snap?.phase === 'end' ? snap.history?.find((h) => h.picks[snap.me]?.i === h.correct)?.song.cover : null) ??
       snap?.lists.find((l) => l.covers[0])?.covers[0] ??
       null,
@@ -57,7 +62,7 @@
   onDestroy(() => game?.leave())
 </script>
 
-<Backdrop {cover} />
+<Backdrop {cover} hue={roundHue(snap?.round?.i ?? 0)} />
 
 {#if missing}
   <main class="gate">
