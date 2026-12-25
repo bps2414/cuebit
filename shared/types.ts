@@ -136,6 +136,22 @@ export interface Snapshot {
   history: HistoryItem[] | null
 }
 
+export const CHAT_REACTIONS = ['🔥', '😂', '😱', '👏', '💀'] as const
+export type ChatReaction = (typeof CHAT_REACTIONS)[number]
+
+export interface ChatMessage {
+  id: number
+  /** Player number in the room, or 0 for room notices. */
+  n: number
+  name: string
+  text: string
+  at: number
+  /** Omitted for regular player messages. */
+  kind?: 'sys' | 'react'
+  /** True when song or artist names were masked during a round. */
+  censored?: boolean
+}
+
 export type ClientMsg =
   | { t: 'ping'; c: number }
   | { t: 'ready'; i: number }
@@ -152,8 +168,15 @@ export type ClientMsg =
   | { t: 'settings'; settings: Partial<Settings> }
   | { t: 'addList'; id: string }
   | { t: 'removeList'; id: string; owner: number }
+  | { t: 'chat'; text: string; react?: boolean }
 
-export type ServerMsg = { t: 'state'; s: Snapshot } | { t: 'pong'; c: number; s: number } | { t: 'wrong'; i: number } | { t: 'error'; msg: string }
+export type ServerMsg =
+  | { t: 'state'; s: Snapshot }
+  | { t: 'chatHistory'; msgs: ChatMessage[] }
+  | { t: 'chat'; msg: ChatMessage }
+  | { t: 'pong'; c: number; s: number }
+  | { t: 'wrong'; i: number }
+  | { t: 'error'; msg: string }
 
 export const pairCode = (a: number, b: number) => Math.min(a, b) * 8 + Math.max(a, b)
 export const pairOf = (code: number) => [Math.floor(code / 8), code % 8]

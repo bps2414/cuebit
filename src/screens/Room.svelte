@@ -1,10 +1,13 @@
 <script lang="ts">
-  import { onDestroy, onMount } from 'svelte'
+  import { onDestroy, onMount, tick } from 'svelte'
   import type { RoomInfo } from '../../shared/types.ts'
   import { ApiError, getRoom } from '../lib/api.ts'
   import { unlock } from '../lib/audio.ts'
   import Backdrop from '../lib/Backdrop.svelte'
+  import Chat from '../lib/Chat.svelte'
+  import { desktop } from '../lib/device.svelte.ts'
   import { Game } from '../lib/game.svelte.ts'
+  import Icon from '../lib/Icon.svelte'
   import { loadName, saveName, saveRoom } from '../lib/store.ts'
   import { roundHue } from '../lib/hue.ts'
   import End from './End.svelte'
@@ -34,10 +37,23 @@
 
   // Each phase is its own screen, so it opens from the top.
   const screen = $derived(!snap ? 'gate' : snap.round ? `round ${snap.round.i}` : review ? 'review' : snap.phase)
+  const inlineChat = $derived(desktop.current && !review && !!snap && !snap.solo && (snap.phase === 'lobby' || !!snap.round))
+  const showFab = $derived(!!game && !!snap && !snap.solo && !inlineChat && (desktop.current || snap.phase === 'end' || review || (!snap.round && snap.phase !== 'lobby')))
   $effect(() => {
     void screen
     scrollTo(0, 0)
   })
+
+  function roomKeys(e: KeyboardEvent) {
+    if (!showFab || !desktop.current || !game || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return
+    const t = e.target
+    if (t instanceof HTMLElement && (t.isContentEditable || t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement)) return
+    if (e.key.toLowerCase() === 't') {
+      e.preventDefault()
+      game.setChatOpen(true)
+      void tick().then(() => document.querySelector<HTMLInputElement>('[data-chat-input]')?.focus())
+    }
+  }
 
   function enter() {
     unlock()
@@ -61,6 +77,8 @@
   })
   onDestroy(() => game?.leave())
 </script>
+
+<svelte:window onkeydown={roomKeys} />
 
 <Backdrop {cover} hue={roundHue(snap?.round?.i ?? 0)} />
 
@@ -127,6 +145,41 @@
       <button class="btn" onclick={() => go('/')}>Voltar ao início</button>
     </main>
   {/if}
+  {#if !snap.solo && !game.chatVisible && game.chatPeek}
+    <button
+      class="peek"
+      type="button"
+      onclick={() => game?.setChatOpen(true)}
+      aria-label="Abrir chat: {game.chatPeek.name} disse {game.chatPeek.text}"
+    >
+      <Icon name="chat" size={16} />
+      <span><b>{game.chatPeek.name}:</b> {game.chatPeek.text}</span>
+    </button>
+  {/if}
+  {#if showFab}
+    <button
+      class="fab"
+      type="button"
+      onclick={() => game?.setChatOpen(!game.chatOpen)}
+      aria-label={game.chatOpen ? 'Fechar chat' : 'Abrir chat da sala'}
+    >
+      <Icon name={game.chatOpen ? 'x' : 'chat'} size={22} />
+      <span>Chat</span>
+      {#if !game.chatOpen && game.chatUnread > 0}
+        <span class="badge num">{game.chatUnread > 9 ? '9+' : game.chatUnread}</span>
+      {/if}
+    </button>
+  {/if}
+  {#if !snap.solo && !inlineChat && game.chatOpen}
+    <div class="chat-layer">
+      {#if !desktop.current}
+        <button class="chat-scrim" type="button" aria-label="Fechar chat" onclick={() => game?.setChatOpen(false)}></button>
+      {/if}
+      <section class={['chat-panel', { sheet: !desktop.current }]} aria-label="Chat da sala">
+        <Chat {game} {snap} onclose={() => game?.setChatOpen(false)} />
+      </section>
+    </div>
+  {/if}
   {#if game.status === 'lost'}<p class="toast" role="status">Reconectando…</p>
   {:else if game.notice}
     <p class="toast" role="alert">{game.notice}</p>
@@ -178,5 +231,98 @@
     font-size: 1rem;
     font-weight: 600;
     box-shadow: 0 12px 32px -8px rgb(0 0 0 / 0.6);
+  }
+  .peek {
+    position: fixed;
+    z-index: 7;
+    left: 50%;
+    top: max(62px, calc(env(safe-area-inset-top) + 52px));
+    transform: translateX(-50%);
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    max-width: min(420px, calc(100vw - 28px));
+    padding: 9px 15px;
+    border-radius: 20px;
+    background: rgb(24 21 30 / 0.92);
+    border: 1px solid var(--line);
+    color: #fff;
+    font-size: 0.9375rem;
+    box-shadow: 0 12px 30px -10px rgb(0 0 0 / 0.75);
+    backdrop-filter: blur(16px);
+  }
+  .peek span {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .fab {
+    position: fixed;
+    z-index: 7;
+    right: 20px;
+    bottom: max(20px, env(safe-area-inset-bottom));
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 50px;
+    padding: 0 18px;
+    border-radius: 25px;
+    background: #fff;
+    color: var(--ink);
+    font-weight: 760;
+    box-shadow: 0 14px 36px -10px rgb(0 0 0 / 0.75);
+  }
+  .fab .badge {
+    display: inline-grid;
+    place-items: center;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 99px;
+    background: var(--ink);
+    color: #fff;
+    font-size: 0.75rem;
+    font-weight: 800;
+  }
+  .chat-layer {
+    position: fixed;
+    inset: 0;
+    z-index: 8;
+    pointer-events: none;
+  }
+  .chat-scrim {
+    position: fixed;
+    inset: 0;
+    background: rgb(16 14 20 / 0.62);
+    pointer-events: auto;
+  }
+  .chat-panel {
+    position: fixed;
+    right: 24px;
+    bottom: 84px;
+    width: 360px;
+    height: min(500px, calc(100svh - 120px));
+    padding: 18px;
+    border-radius: 24px;
+    background: rgb(24 21 30 / 0.92);
+    border: 1px solid var(--line);
+    box-shadow: 0 24px 64px -16px rgb(0 0 0 / 0.8);
+    backdrop-filter: blur(22px);
+    pointer-events: auto;
+  }
+  .chat-panel.sheet {
+    inset: auto 0 0;
+    width: 100%;
+    height: min(68svh, 520px);
+    max-height: calc(100dvh - 56px);
+    padding: 16px var(--pad) max(14px, env(safe-area-inset-bottom));
+    border-radius: 24px 24px 0 0;
+    border-bottom: 0;
+    background: rgb(22 19 28 / 0.96);
+  }
+  :global(.lite) .peek,
+  :global(.lite) .chat-panel {
+    background: #1a1622;
+    backdrop-filter: none;
   }
 </style>

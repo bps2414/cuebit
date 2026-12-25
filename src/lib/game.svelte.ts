@@ -1,5 +1,5 @@
 import type { Twist } from '../../shared/modes.ts'
-import type { ClientMsg, ServerMsg, Snapshot } from '../../shared/types.ts'
+import type { ChatMessage, ClientMsg, ServerMsg, Snapshot } from '../../shared/types.ts'
 import * as audio from './audio.ts'
 import { measure } from './device.svelte.ts'
 import { addHeard, loadHeard, playerId } from './store.ts'
@@ -19,6 +19,12 @@ export class Game {
   closeCode = $state(0)
   /** Last finished game, still readable from the lobby after a rematch was called. */
   lastEnd = $state.raw<Snapshot | null>(null)
+  chat = $state.raw<ChatMessage[]>([])
+  chatOpen = $state(false)
+  chatVisible = $state(false)
+  chatUnread = $state(0)
+  chatDraft = $state('')
+  chatPeek = $state.raw<ChatMessage | null>(null)
 
   private ws: WebSocket | null = null
   private offset = 0
@@ -28,6 +34,7 @@ export class Game {
   private readied = ''
   private frame = 0
   private noticeTimer = 0
+  private peekTimer = 0
   private retryTimer = 0
   private lastSecond = 0
   private dead = false
@@ -141,12 +148,59 @@ export class Game {
     this.noticeTimer = window.setTimeout(() => (this.notice = ''), 5000)
   }
 
+  sendChat(text: string, react = false) {
+    const clean = text.replace(/\s+/g, ' ').trim()
+    if (!clean) return
+    this.send({ t: 'chat', text: clean, ...(react ? { react: true } : {}) })
+  }
+
+  setChatOpen(open: boolean) {
+    this.chatOpen = open
+    if (open) {
+      this.chatUnread = 0
+      this.chatPeek = null
+      clearTimeout(this.peekTimer)
+    }
+  }
+
+  setChatVisible(visible: boolean) {
+    this.chatVisible = visible
+    if (visible) {
+      this.chatUnread = 0
+      this.chatPeek = null
+      clearTimeout(this.peekTimer)
+    }
+  }
+
   private receive(msg: ServerMsg) {
     if (msg.t === 'pong') {
       const trip = performance.now() - msg.c
       if (trip < this.bestTrip) {
         this.bestTrip = trip
         this.offset = msg.s + trip / 2 - Date.now()
+      }
+      return
+    }
+    if (msg.t === 'chatHistory') {
+      const byId = new Map<number, ChatMessage>()
+      for (const m of msg.msgs) byId.set(m.id, m)
+      for (const m of this.chat) byId.set(m.id, m)
+      this.chat = [...byId.values()].sort((a, b) => a.id - b.id).slice(-80)
+      return
+    }
+    if (msg.t === 'chat') {
+      const m = msg.msg
+      if (this.chat.some((x) => x.id === m.id)) return
+      this.chat = [...this.chat, m].slice(-80)
+      const mine = m.n === this.snap?.me
+      if (m.censored && mine) this.say('Nome de música ou artista censurado durante a rodada.')
+      if (!this.chatVisible && !mine && m.kind !== 'sys') {
+        this.chatUnread++
+        this.chatPeek = m
+        clearTimeout(this.peekTimer)
+        this.peekTimer = window.setTimeout(() => {
+          if (this.chatPeek?.id === m.id) this.chatPeek = null
+        }, 3800)
       }
       return
     }
@@ -165,7 +219,10 @@ export class Game {
     this.now = Date.now() + this.offset
     this.snap = s
     if (s.round) this.failed = ''
-    if (s.phase === 'end') this.lastEnd = s
+    if (s.phase === 'end') {
+      this.lastEnd = s
+      if (before?.phase !== 'end') this.chatOpen = false
+    }
     const outAt = s.players.find((p) => p.n === s.me)?.outAt ?? null
     if (s.phase === 'reveal' && before?.phase === 'play' && this.hears(s) && (outAt === null || outAt === s.round?.i)) {
       const a = s.round?.answer
@@ -263,6 +320,7 @@ export class Game {
     cancelAnimationFrame(this.frame)
     clearTimeout(this.retryTimer)
     clearTimeout(this.noticeTimer)
+    clearTimeout(this.peekTimer)
     clearInterval(this.beat)
     clearInterval(this.pulse)
     clearTimeout(this.preloadTimer)

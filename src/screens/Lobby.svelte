@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onMount, tick } from 'svelte'
   import { renderSVG } from 'uqr'
   import { coverUrl, listLink, songCount, type ListSummary, type Snapshot } from '../../shared/types.ts'
   import { MODES } from '../../shared/modes.ts'
   import AddList from '../lib/AddList.svelte'
   import { getFeatured, listName } from '../lib/api.ts'
+  import Chat from '../lib/Chat.svelte'
   import { desktop } from '../lib/device.svelte.ts'
   import type { Game } from '../lib/game.svelte.ts'
   import Icon from '../lib/Icon.svelte'
@@ -69,7 +70,19 @@
       // Share sheet dismissed.
     }
   }
+  function keys(e: KeyboardEvent) {
+    if (!desktop.current || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return
+    const target = e.target
+    if (target instanceof HTMLElement && (target.isContentEditable || target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement)) return
+    if (e.key.toLowerCase() === 't') {
+      e.preventDefault()
+      game.setChatOpen(true)
+      void tick().then(() => document.querySelector<HTMLInputElement>('[data-chat-input]')?.focus())
+    }
+  }
 </script>
+
+<svelte:window onkeydown={keys} />
 
 {#snippet invite()}
   <div class="invite">
@@ -155,17 +168,38 @@
       <SettingsPicker value={snap.settings} room onset={(settings) => game.send({ t: 'settings', settings })} />
     </main>
     <aside aria-label="Sala">
-      <div class="setup">
-        {@render invite()}
-        {@render everyone()}
+      <div class="tabs" role="tablist" aria-label="Painel da sala">
+        <button role="tab" aria-selected={!game.chatOpen} onclick={() => game.setChatOpen(false)}>Sala</button>
+        <button role="tab" aria-selected={game.chatOpen} onclick={() => game.setChatOpen(true)}>
+          <Icon name="chat" size={18} />
+          Chat
+          {#if game.chatUnread > 0}<span class="badge num">{game.chatUnread > 9 ? '9+' : game.chatUnread}</span>{/if}
+        </button>
       </div>
+      {#if game.chatOpen}
+        <div class="chat-pane">
+          <Chat {game} {snap} inline />
+        </div>
+      {:else}
+        <div class="setup">
+          {@render invite()}
+          {@render everyone()}
+        </div>
+      {/if}
       {@render dock()}
     </aside>
   </div>
 {:else}
   <div class="lobby">
     <header>
-      <button class="icon-btn" onclick={() => go('/')} aria-label="Sair da sala"><Icon name="back" /></button>
+      <div class="bar-top">
+        <button class="icon-btn" onclick={() => go('/')} aria-label="Sair da sala"><Icon name="back" /></button>
+        <button class="chat-pill" onclick={() => game.setChatOpen(true)} aria-label="Abrir chat da sala">
+          <Icon name="chat" size={19} />
+          <span>Chat</span>
+          {#if game.chatUnread > 0}<span class="badge num">{game.chatUnread > 9 ? '9+' : game.chatUnread}</span>{/if}
+        </button>
+      </div>
       {@render invite()}
     </header>
     <main>
@@ -186,8 +220,40 @@
   header {
     padding: max(12px, env(safe-area-inset-top)) var(--pad) 0;
   }
-  header > .icon-btn {
+  .bar-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .bar-top > .icon-btn {
     margin-left: -12px;
+  }
+  .chat-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 44px;
+    padding: 0 14px;
+    border-radius: 22px;
+    background: var(--fill-up);
+    font-weight: 700;
+    font-size: 0.9375rem;
+  }
+  .chat-pill:hover {
+    background: rgb(255 255 255 / 0.25);
+  }
+  .badge {
+    display: inline-grid;
+    place-items: center;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 99px;
+    background: #fff;
+    color: var(--ink);
+    font-size: 0.75rem;
+    font-weight: 800;
   }
   .invite {
     display: flex;
@@ -371,10 +437,43 @@
     height: 100svh;
     background: rgb(16 14 20 / 0.5);
   }
+  .tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+    margin: 20px 24px 0;
+    padding: 4px;
+    border-radius: 18px;
+    background: rgb(255 255 255 / 0.08);
+  }
+  .tabs button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 40px;
+    border-radius: 14px;
+    font-weight: 700;
+    color: var(--soft);
+    transition: background-color 0.2s, color 0.2s;
+  }
+  .tabs button[aria-selected='true'] {
+    background: #fff;
+    color: var(--ink);
+  }
+  .tabs button[aria-selected='true'] .badge {
+    background: var(--ink);
+    color: #fff;
+  }
+  .chat-pane {
+    flex: 1;
+    min-height: 0;
+    padding: 16px 24px 18px;
+  }
   .setup {
     flex: 1;
     min-height: 0;
-    padding: 28px;
+    padding: 24px 28px 28px;
     overflow-y: auto;
     scrollbar-width: thin;
   }

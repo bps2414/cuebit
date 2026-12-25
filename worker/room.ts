@@ -10,6 +10,7 @@ import {
   ROUND_CHOICES,
   SECOND_CHOICES,
   SPEED_CHOICES,
+  type ChatMessage,
   type ClientMsg,
   type Option,
   type Phase,
@@ -21,6 +22,7 @@ import {
   type Snapshot,
   type Song,
 } from '../shared/types.ts'
+import { censorChat, cleanChatText, isReaction, MAX_CHAT } from './chat.ts'
 import { freshPreview, guessMatches, norm } from './deezer.ts'
 import { findVerses } from './lyrics.ts'
 
@@ -215,9 +217,11 @@ export function cleanSettings(base: Settings, input: Partial<Settings> | undefin
 
 export class Room extends DurableObject<Env> {
   private s = this.ctx.storage.kv.get<State>('s')
+  private chat = this.ctx.storage.kv.get<ChatMessage[]>('c') ?? []
   private preparing = new Map<number, Promise<boolean>>()
   private starting = false
   private budgets = new WeakMap<WebSocket, { left: number; at: number }>()
+  private chatBudgets = new WeakMap<WebSocket, { left: number; at: number }>()
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
@@ -287,7 +291,9 @@ export class Room extends DurableObject<Env> {
       server.close(4003, refusal)
       return new Response(null, { status: 101, webSocket: client })
     }
-    for (const old of this.ctx.getWebSockets(pid)) old.close(4001, 'Aberto em outra aba')
+    const oldSockets = this.ctx.getWebSockets(pid)
+    const wasHere = oldSockets.some((o) => o.readyState === WebSocket.OPEN)
+    for (const old of oldSockets) old.close(4001, 'Aberto em outra aba')
     this.ctx.acceptWebSocket(server, [pid])
     if (player) player.name = name
     else {
@@ -311,6 +317,10 @@ export class Room extends DurableObject<Env> {
       if (s.phase === 'lobby') this.unready()
     }
     this.commit()
+    if (!s.solo) {
+      this.send(server, { t: 'chatHistory', msgs: this.chat })
+      if (!wasHere && this.here().length > 1) this.postSys(player.n, player.name, `${player.name} entrou`)
+    }
     if (s.solo && s.phase === 'lobby') this.ctx.waitUntil(this.start())
     else if (s.deadline && Date.now() > s.deadline) this.ctx.waitUntil(this.tick())
     return new Response(null, { status: 101, webSocket: client })
@@ -403,6 +413,8 @@ export class Room extends DurableObject<Env> {
         s.rounds = []
         this.unready()
         return this.commit()
+      case 'chat':
+        return this.onChat(ws, me, m.text, !!m.react)
     }
   }
 
@@ -418,12 +430,13 @@ export class Room extends DurableObject<Env> {
     if (!s) return
     const pid = this.ctx.getTags(ws)[0]!
     if (this.ctx.getWebSockets(pid).some((o) => o !== ws && o.readyState === WebSocket.OPEN)) return
+    const p = s.players.find((p) => p.pid === pid)
     if (s.phase === 'lobby' && !s.solo) {
-      const p = s.players.find((p) => p.pid === pid)
       if (p) p.ready = false
       this.save()
     }
     this.broadcast(ws)
+    if (!s.solo && p && this.here(ws).length > 0) this.postSys(p.n, p.name, `${p.name} saiu`, ws)
     // Do not keep the others waiting for someone who left.
     if (s.phase === 'lobby') await this.maybeStart(ws)
     else if (s.phase === 'load') await this.maybeGo(ws)
@@ -436,6 +449,7 @@ export class Room extends DurableObject<Env> {
     if (!this.ctx.getWebSockets().length) {
       if (Date.now() - s.seen >= IDLE_MS - 5000) {
         this.s = undefined
+        this.chat = []
         await this.ctx.storage.deleteAll()
       } else await this.ctx.storage.setAlarm(s.seen + IDLE_MS)
       return
@@ -458,6 +472,54 @@ export class Room extends DurableObject<Env> {
     b.at = now
     this.budgets.set(ws, b)
     return b.left >= 0
+  }
+
+  private allowChat(ws: WebSocket) {
+    const now = Date.now()
+    const b = this.chatBudgets.get(ws) ?? { left: 5, at: now }
+    b.left = Math.min(5, b.left + ((now - b.at) / 1000) * 1.25) - 1
+    b.at = now
+    this.chatBudgets.set(ws, b)
+    return b.left >= 0
+  }
+
+  private pushChat(msg: Omit<ChatMessage, 'id' | 'at'>, gone?: WebSocket) {
+    const id = (this.chat[this.chat.length - 1]?.id ?? 0) + 1
+    const full: ChatMessage = { id, ...msg, at: Date.now() }
+    this.chat = [...this.chat, full].slice(-MAX_CHAT)
+    this.s!.seen = full.at
+    this.ctx.storage.kv.put('c', this.chat)
+    for (const ws of this.ctx.getWebSockets()) if (ws !== gone) this.send(ws, { t: 'chat', msg: full })
+    return full
+  }
+
+  private postSys(n: number, name: string, text: string, gone?: WebSocket) {
+    const last = this.chat[this.chat.length - 1]
+    if (last && last.kind === 'sys' && last.n === n && last.text === text && Date.now() - last.at < 12_000) return
+    this.pushChat({ n, name, text, kind: 'sys' }, gone)
+  }
+
+  private onChat(ws: WebSocket, me: Player, raw: unknown, react: boolean) {
+    const s = this.s!
+    if (s.solo) return
+    const text = cleanChatText(raw)
+    if (!text) return
+    if (!this.allowChat(ws)) return this.send(ws, { t: 'error', msg: 'Calma aí, espere um segundo pra mandar outra mensagem.' })
+    if (react && isReaction(text)) {
+      this.pushChat({ n: me.n, name: me.name, text, kind: 'react' })
+      return
+    }
+    const round = s.rounds[s.cur]
+    const candidates =
+      (s.phase === 'load' || s.phase === 'play') && round
+        ? [
+            { title: round.track.title, artist: round.track.artist },
+            ...(round.second ? [{ title: round.second.title, artist: round.second.artist }] : []),
+            ...round.options.map((o) => ({ title: o.title, artist: o.artist })),
+          ]
+        : []
+    const { text: safe, censored } = candidates.length ? censorChat(text, candidates) : { text, censored: false }
+    this.pushChat({ n: me.n, name: me.name, text: safe, ...(censored ? { censored: true } : {}) })
   }
 
   private async addList(owner: number, id: string): Promise<string | null> {

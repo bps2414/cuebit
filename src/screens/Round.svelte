@@ -3,6 +3,7 @@
   import { CURSE_IDS, CURSES, LIVES, MODES, twistLabel, type Mode } from '../../shared/modes.ts'
   import { coverUrl, pairCode, pairOf, type Snapshot } from '../../shared/types.ts'
   import { level, unlock } from '../lib/audio.ts'
+  import Chat from '../lib/Chat.svelte'
   import { desktop, lite } from '../lib/device.svelte.ts'
   import FitTitle from '../lib/FitTitle.svelte'
   import type { Game } from '../lib/game.svelte.ts'
@@ -114,11 +115,20 @@
     }
     game.send({ t: 'answer', i: r.i, pick: i, bet })
   }
+  const typing = (target: EventTarget | null) =>
+    target instanceof HTMLElement &&
+    (target.isContentEditable || target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement)
+
   function keys(e: KeyboardEvent) {
-    if (e.target === field || e.metaKey || e.ctrlKey || e.altKey || e.repeat || menu?.open) return
+    if (typing(e.target) || e.metaKey || e.ctrlKey || e.altKey || e.repeat || menu?.open) return
+    const key = e.key.toLowerCase()
+    if (key === 't' && desktop.current && !snap.solo) {
+      e.preventDefault()
+      document.querySelector<HTMLInputElement>('[data-chat-input]')?.focus()
+      return
+    }
     const n = Number(e.key)
     if (n >= 1 && n <= r.options.length) return pick(n - 1)
-    const key = e.key.toLowerCase()
     if (key === 'd' && canHint) return game.send({ t: 'hint', i: r.i })
     const stake = ['q', 'w', 'e'].indexOf(key)
     if (stake >= 0 && mode.rule === 'bet' && !answer && !locked) return void (bet = stake + 1)
@@ -190,6 +200,12 @@
       </span>
     {/if}
     <strong class="num">{me.score.toLocaleString('pt-BR')}</strong>
+    {#if !snap.solo && !desktop.current}
+      <button class="icon-btn chat-btn" onclick={() => game.setChatOpen(true)} aria-label="Abrir chat da sala">
+        <Icon name="chat" />
+        {#if game.chatUnread > 0}<span class="dot num">{game.chatUnread > 9 ? '9+' : game.chatUnread}</span>{/if}
+      </button>
+    {/if}
     {#if hears}<Volume />{/if}
   </header>
 
@@ -342,14 +358,20 @@
           {#if canHint && r.options.length}<span><kbd>D</kbd> dica</span>{/if}
         {/if}
         {#if hears && (answer || r.twist.ask !== 'type')}<span><kbd>M</kbd> som</span>{/if}
+        {#if !snap.solo && (answer || r.twist.ask !== 'type')}<span><kbd>T</kbd> chat</span>{/if}
       </p>
     {/if}
   </main>
 
   {#if desktop.current && !snap.solo}
-    <aside aria-label="Placar">
-      <h2>Sala {snap.code}</h2>
-      {@render board()}
+    <aside aria-label="Placar e chat">
+      <div class="standings">
+        <h2>Sala {snap.code}</h2>
+        {@render board()}
+      </div>
+      <div class="side-chat">
+        <Chat {game} {snap} inline compact />
+      </div>
     </aside>
   {/if}
 
@@ -439,6 +461,24 @@
     margin-left: auto;
     font-size: 1.25rem;
     font-weight: 800;
+  }
+  .chat-btn {
+    position: relative;
+  }
+  .chat-btn .dot {
+    position: absolute;
+    top: 3px;
+    right: 2px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 99px;
+    background: #fff;
+    color: var(--ink);
+    font-size: 0.7rem;
+    font-weight: 800;
+    line-height: 18px;
+    text-align: center;
   }
   .lives {
     display: flex;
@@ -1048,20 +1088,38 @@
     }
     aside {
       grid-area: 2 / 3 / 3 / 4;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
       min-width: 0;
-      margin: 24px 28px 28px 0;
-      padding: 22px 20px;
+      max-height: calc(100svh - 104px);
+      margin: 16px 28px 24px 0;
+      padding: 20px;
       border-radius: 24px;
-      background: rgb(16 14 20 / 0.5);
-      align-self: center;
+      background: rgb(16 14 20 / 0.54);
+      align-self: stretch;
+    }
+    .standings {
+      flex: none;
+      max-height: 44%;
+      overflow-y: auto;
+      scrollbar-width: thin;
+    }
+    .side-chat {
+      flex: 1;
+      min-height: 220px;
+      display: flex;
+      flex-direction: column;
+      padding-top: 14px;
+      border-top: 1px solid var(--line);
     }
     aside .board {
-      margin-top: 14px;
+      margin-top: 12px;
     }
     aside .board li {
       flex-wrap: wrap;
       gap: 2px 10px;
-      padding: 11px 0;
+      padding: 9px 0;
     }
     .speaker {
       top: 26px;

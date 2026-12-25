@@ -12,7 +12,13 @@
 
 <svelte:window
   onkeydown={(e) => {
-    const typing = e.target instanceof HTMLInputElement && e.target.type !== 'range'
+    const t = e.target
+    const typing =
+      t instanceof HTMLElement &&
+      (t.isContentEditable ||
+        t instanceof HTMLTextAreaElement ||
+        t instanceof HTMLSelectElement ||
+        (t instanceof HTMLInputElement && t.type !== 'range'))
     if (e.key.toLowerCase() === 'm' && !typing && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) set(v ? 0 : before)
   }}
 />
