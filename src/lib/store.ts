@@ -1,3 +1,4 @@
+import { MODES, type Mode } from '../../shared/modes.ts'
 import type { ListSummary, Settings } from '../../shared/types.ts'
 
 const read = <T>(key: string, fallback: T): T => {
@@ -40,7 +41,11 @@ export const addHeard = (vids: string[]) => write('heard', [...loadHeard().filte
 
 /** Returns the previous best and stores the new one when it is higher. */
 export function updateRecord(s: Settings, score: number): number {
-  const key = `record:${s.mode}:${s.rounds}:${s.seconds}:${s.speed}:${s.hints}:${s.level}`
+  // Only what really changes the game separates records.
+  const mode: Mode = MODES[s.mode]
+  const speed = mode.calm ? 'off' : s.speed
+  const level = mode.hard || mode.twist.muffle === 'open' ? 'fixed' : s.level
+  const key = `record:${s.mode}:${s.rounds}:${s.seconds}:${speed}:${s.hints}:${level}`
   const best = read(key, 0)
   if (score > best) write(key, score)
   return best

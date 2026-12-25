@@ -155,7 +155,8 @@ export class Game {
     if (s.phase === 'end') this.lastEnd = s
     const outAt = s.players.find((p) => p.n === s.me)?.outAt ?? null
     if (s.phase === 'reveal' && before?.phase === 'play' && this.hears(s) && (outAt === null || outAt === s.round?.i)) {
-      if (s.round?.answer?.picks[s.me]?.i === s.round?.answer?.correct) audio.sounds.right()
+      const a = s.round?.answer
+      if (a && (a.picks[s.me]?.i === a.correct || (a.gains[s.me] ?? 0) > 0)) audio.sounds.right()
       else audio.sounds.wrong()
     }
     if (s.phase === 'reveal' && before?.phase !== 'reveal' && s.round?.answer) {

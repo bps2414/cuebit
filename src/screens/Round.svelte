@@ -37,7 +37,7 @@
 
   const source = $derived.by(() => {
     const owners = answer?.song.owners ?? []
-    if (snap.solo || !owners.length || new Set(snap.lists.map((l) => l.owner)).size < 2) return ''
+    if (snap.solo || answer?.second || !owners.length || new Set(snap.lists.map((l) => l.owner)).size < 2) return ''
     if (owners.length > 1) return `${names(owners.map(nameOf)).replace(/^v/, 'V')} têm essa na playlist`
     return owners[0] === snap.me ? 'Essa é da sua playlist' : `Da playlist de ${nameOf(owners[0]!)}`
   })
@@ -60,7 +60,8 @@
 
   let bet = $state(1)
   /** Cards marked so far when the round asks for two. */
-  let marked = $state.raw<number[]>([])
+  let marks = $state.raw<number[]>([])
+  const marked = $derived(marks.filter((m) => !r.cut.includes(m)))
   const picked = $derived(r.myPick === null ? marked : two ? pairOf(r.myPick) : [r.myPick])
   let text = $state('')
   let shake = $state(false)
@@ -73,7 +74,7 @@
     void roundIndex
     bet = 1
     text = ''
-    marked = []
+    marks = []
   })
   $effect(() => {
     if (started && r.twist.ask === 'type' && snap.phase === 'play') field?.focus()
@@ -90,7 +91,7 @@
   function pick(i: number) {
     if (snap.phase !== 'play' || !started || locked || out || i >= r.options.length || r.cut.includes(i)) return
     if (two) {
-      marked = marked.includes(i) ? marked.filter((m) => m !== i) : [...marked, i]
+      marks = marked.includes(i) ? marked.filter((m) => m !== i) : [...marked, i].slice(-2)
       if (marked.length === 2) game.send({ t: 'answer', i: r.i, pick: pairCode(marked[0]!, marked[1]!) })
       return
     }
@@ -173,7 +174,7 @@
         {#if source}<p class="source">{source}</p>{/if}
       </div>
       <div class="verdict">
-        <p class={['num', { hit: hit || (mode.rule === 'coop' && gain > 0) }]}>
+        <p class={['num', { hit: hit || gain > 0 }]}>
           {#if first && Number(first) !== snap.me}{nameOf(Number(first))} levou essa{:else}{verdict}{/if}
           {#if !hit && gain < 0 && mode.rule !== 'bank'}<span class="loss">{gain}</span>{/if}
         </p>

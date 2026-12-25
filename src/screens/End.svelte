@@ -44,7 +44,7 @@
         snap.players
           .filter((o) => o.n !== p.n)
           .map((o) => {
-            const theirs = history.filter((h) => h.song.owners.includes(o.n) && !h.song.owners.includes(p.n))
+            const theirs = history.filter((h) => !h.second && h.song.owners.includes(o.n) && !h.song.owners.includes(p.n))
             return { who: p, of: o, total: theirs.length, hits: theirs.filter((h) => h.picks[p.n]?.i === h.correct).length }
           }),
       )

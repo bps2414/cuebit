@@ -58,7 +58,7 @@ export const MODES = {
     calm: true,
     twist: { ask: 'pair' },
   },
-  capas: { name: 'Qual é a capa?', text: 'Sem nomes, só quatro capas. Bom pra quem conhece a música de vista.', group: 'Sem pressa', rule: 'race', solo: true, calm: true, twist: { ask: 'cover' } },
+  capas: { name: 'Qual é a capa?', text: 'Sem nomes, só as capas. Bom pra quem conhece a música de vista.', group: 'Sem pressa', rule: 'race', solo: true, calm: true, twist: { ask: 'cover' } },
   aposta: {
     name: 'Tudo ou nada',
     text: 'Dobre ou triplique antes de responder. Se errar, perde pontos.',
@@ -87,7 +87,7 @@ export const MODES = {
   },
   sobrevivencia: { name: 'Sobrevivência', text: 'Três vidas. Errou ou travou, perde uma.', group: 'Um contra o outro', rule: 'lives', solo: true, twist: {} },
   primeiro: { name: 'Primeiro leva', text: 'Só pontua quem acertar primeiro. Errou, ficou de fora da rodada.', group: 'Um contra o outro', rule: 'first', solo: false, twist: {} },
-  classico: { name: 'Clássico', text: 'Ouça e escolha entre quatro opções.', group: 'Teste de ouvido', rule: 'race', solo: true, twist: {} },
+  classico: { name: 'Clássico', text: 'Ouça e escolha a música certa.', group: 'Teste de ouvido', rule: 'race', solo: true, twist: {} },
   foco: {
     name: 'Fora de foco',
     text: 'O som começa abafado e a capa borrada. Os dois vão ficando nítidos juntos.',

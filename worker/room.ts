@@ -117,6 +117,12 @@ function spread(tracks: Track[]): Track[] {
     .map(({ t }) => t)
 }
 
+/** Takes a second song that can be told apart from the first; null lets the deal pick any. */
+function partner(track: Track, seconds: Track[]): Track | null {
+  const at = seconds.findIndex((t) => norm(t.artist) !== norm(track.artist) && norm(t.title) !== norm(track.title))
+  return at < 0 ? null : seconds.splice(at, 1)[0]!
+}
+
 const rightOnes = (r: Round) => (r.twist.ask === 'pair' ? pairOf(r.correct) : [r.correct])
 
 export function cleanSettings(base: Settings, input: Partial<Settings> | undefined, solo: boolean): Settings {
@@ -270,7 +276,7 @@ export class Room extends DurableObject<Env> {
         const known = new Set(s.avoid)
         const extra = m.vids.filter((v) => typeof v === 'string' && v.length <= 22 && !known.has(v)).slice(-400)
         if (!extra.length) return
-        s.avoid = [...extra, ...s.avoid].slice(-800)
+        s.avoid = [...extra, ...s.avoid].slice(-400 * MAX_PLAYERS)
         return this.save()
       }
       case 'bank':
@@ -470,7 +476,9 @@ export class Room extends DurableObject<Env> {
     })
     const drawn: Track[] = []
     const used = new Set<Track>()
-    while (drawn.length < want + 8 && queues.some((q) => q.length)) {
+    // Two songs a round need twice as many, and the second ones go through the same draw.
+    const pairs = modeId === 'mashup'
+    while (drawn.length < (pairs ? want * 2 : want) + 8 && queues.some((q) => q.length)) {
       for (const q of queues) {
         let t = q.shift()
         while (t && used.has(t)) t = q.shift()
@@ -480,14 +488,14 @@ export class Room extends DurableObject<Env> {
         }
       }
     }
-    const count = Math.min(want, drawn.length)
+    const count = Math.min(want, pairs ? Math.floor(drawn.length / 2) : drawn.length)
+    const seconds = pairs ? drawn.splice(count, count) : []
     s.spares = drawn.slice(count)
     const twists = twistsFor(modeId, count, mode.hard || s.settings.level === 'hard', fits)
-    const shown = new Map<Track, number>()
     // Shuffled in short blocks: whose turn it is stays a surprise, and new songs still come before heard ones.
     const order: Track[] = []
     for (let at = 0; at < count; at += 6) order.push(...shuffle(drawn.slice(at, Math.min(count, at + 6))))
-    s.rounds = order.map((track, i) => this.deal(track, twists[i]!, pool, shown))
+    s.rounds = order.map((track, i) => this.deal(track, twists[i]!, pool, partner(track, seconds), new Set(order.slice(0, i))))
     s.saboteur = null
     s.curse = null
     s.tries = 0
@@ -496,18 +504,19 @@ export class Room extends DurableObject<Env> {
     return null
   }
 
-  /** `shown` counts how often each song was already on screen, so the options rotate too. */
-  private deal(track: Track, twist: Twist, pool: Track[], shown = new Map<Track, number>()): Round {
+  private deal(track: Track, twist: Twist, pool: Track[], second: Track | null = null, played = new Set<Track>()): Round {
     const round: Round = {
       track, second: null, twist, options: [], correct: 0, preview: null, preview2: null, previewAt: 0,
       offset: 0, startAt: 0, endsAt: 0, curse: null, picks: {}, gains: {},
     }
     if (twist.ask === 'type') return round
     const key = (t: Track) => (twist.ask === 'cover' ? t.cover : norm(twist.ask === 'artist' ? t.artist : t.title))
-    const taken = new Set([key(track)])
-    const wrong: Track[] = []
-    const artists = new Set([norm(track.artist)])
-    const mixed = shuffle(pool).sort((a, b) => (shown.get(a) ?? 0) - (shown.get(b) ?? 0))
+    const wrong: Track[] = second ? [second] : []
+    const taken = new Set([track, ...wrong].map(key))
+    const artists = new Set([track, ...wrong].map((t) => norm(t.artist)))
+    // Plain chance on purpose: any rotation of the wrong options would tell them from the right one.
+    // Songs that already were an answer go last, since everyone would rule them out.
+    const mixed = shuffle(pool).sort((a, b) => Number(played.has(a)) - Number(played.has(b)))
     const want = twist.bare ? 5 : 3
     // With the names hidden, songs by the same voice are the hardest to tell apart.
     if (twist.bare && twist.ask === 'song') {
@@ -529,7 +538,6 @@ export class Room extends DurableObject<Env> {
       }
     }
     const cards = shuffle([track, ...wrong])
-    for (const t of cards) shown.set(t, (shown.get(t) ?? 0) + 1)
     round.correct = cards.indexOf(track)
     if (twist.ask === 'pair') {
       round.second = wrong[0] ?? null
@@ -640,12 +648,17 @@ export class Room extends DurableObject<Env> {
     s.phase = 'play'
     // Only what is really played counts as heard.
     const vids = [round.track.vid, ...(round.second ? [round.second.vid] : [])]
-    s.avoid = [...s.avoid.filter((v) => !vids.includes(v)), ...vids].slice(-800)
+    s.avoid = [...s.avoid.filter((v) => !vids.includes(v)), ...vids].slice(-400 * MAX_PLAYERS)
     round.startAt = Date.now() + (s.cur === 0 ? 3400 : 900)
     round.endsAt = round.startAt + (round.twist.ask === 'type' ? s.settings.seconds + 5 : s.settings.seconds) * 1000
     // Start anywhere that still leaves enough of the 30 second clip, so a song does not always sound the same.
-    const { clip, rate } = round.twist
-    const need = clip || ((round.endsAt - round.startAt) / 1000 + s.settings.pause) * rate
+    const span = (round.endsAt - round.startAt) / 1000
+    const after = s.settings.pause + 2
+    const needs = [round.twist, ...(round.curse ? [{ ...round.twist, ...CURSES[round.curse.id].twist }] : [])].map(({ clip, rate }) =>
+      // A cut round replays from the same spot on the reveal, at normal speed.
+      clip ? Math.max(clip * rate, after) : (span + after) * rate,
+    )
+    const need = Math.max(...needs)
     round.offset = Math.round(Math.max(0, 29 - need) * Math.random() * 10) / 10
     await this.schedule(round.endsAt - Date.now() + GRACE_MS)
     this.commit()
@@ -757,7 +770,7 @@ export class Room extends DurableObject<Env> {
       for (const p of playing) {
         const pot = p.pot ?? 0
         // A hint halves the step: the pot stays instead of doubling.
-        const next = !right.includes(p) ? 0 : !pot ? 200 : round.hints?.[p.n] ? pot : Math.min(6400, pot * 2)
+        const next = !right.includes(p) ? 0 : !pot ? (round.hints?.[p.n] ? 100 : 200) : round.hints?.[p.n] ? pot : Math.min(6400, pot * 2)
         round.gains[p.n] = next - pot
         p.pot = next
       }

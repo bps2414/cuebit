@@ -98,7 +98,7 @@ export async function play(urls: string[], twist: Twist | null, start: number, e
   // Counting the speaker delay is what keeps two phones side by side in step.
   const late = elapsed() + (c.outputLatency || c.baseLatency || 0)
   const at = c.currentTime + Math.max(0, -late)
-  const loud = clips.length > 1 ? 0.75 : 1
+  const loud = clips.length > 1 ? 0.55 : 1
   gain.gain.setValueAtTime(0, at)
   gain.gain.linearRampToValueAtTime(loud, at + 0.06)
   if (twist?.clip) {

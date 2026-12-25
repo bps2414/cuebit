@@ -4,6 +4,17 @@
   import Segmented from './Segmented.svelte'
   let { value, room = false, onset }: { value: Settings; room?: boolean; onset: (s: Partial<Settings>) => void } = $props()
   const mode: Mode = $derived(MODES[value.mode])
+  // Fora de foco already depends on hearing and seeing the whole round.
+  const levels = $derived(!mode.hard && mode.twist.muffle !== 'open')
+  const hardText = $derived(
+    {
+      song: 'Seis opções sem capa nem artista, e a música toca só alguns segundos.',
+      pair: 'Seis opções sem capa nem artista, e as músicas tocam só alguns segundos.',
+      artist: 'Seis artistas sem capa, e a música toca só alguns segundos.',
+      cover: 'Seis capas, e a música toca só alguns segundos.',
+      type: 'Sem capa de pista, e a música toca só alguns segundos.',
+    }[mode.twist.ask ?? 'song'],
+  )
   const plain = (list: number[], unit = '') => list.map((value) => ({ value, text: `${value}${unit}` }))
 </script>
 
@@ -13,7 +24,7 @@
       <Segmented label="Quantas músicas" value={value.rounds} options={plain(ROUND_CHOICES)} onpick={(rounds) => onset({ rounds })} />
     {/if}
     <Segmented label="Segundos pra responder" value={value.seconds} options={plain(SECOND_CHOICES)} onpick={(seconds) => onset({ seconds })} />
-    {#if !mode.hard}
+    {#if levels}
       <Segmented
         label="Dificuldade"
         value={value.level}
@@ -39,8 +50,8 @@
       />
     {/if}
   </div>
-  {#if value.level === 'hard' && !mode.hard}
-    <p class="hard">Seis opções sem capa nem artista, e a música toca só alguns segundos.</p>
+  {#if value.level === 'hard' && levels}
+    <p class="hard">{hardText}</p>
   {/if}
   <details>
     <summary>Mais opções</summary>
