@@ -7,6 +7,7 @@ Proposta para discussão. Hoje só Música é jogável. A primeira mudança a va
 | Categoria | Primeiro teste | Segundo destaque |
 | --- | --- | --- |
 | [Séries](series.md) | Elenco cruzado | Raio-X de temporadas |
+| [Filmes](filmes.md) | Que filme é esse? | Da cena ao cartaz |
 
 ## Um caminho curto para jogar
 
@@ -61,6 +62,20 @@ Começar com um conjunto pequeno de fatos verificados e pistas próprias em PT-B
 | [Módulo privado do Worker](https://developers.cloudflare.com/workers/wrangler/bundling/) | Sem consulta externa por rodada. Atualizações exigem deploy e ocupam [espaço no pacote](https://developers.cloudflare.com/workers/platform/limits/). | Começar aqui com texto. Medir tamanho antes de ampliar. |
 | [Workers KV](https://developers.cloudflare.com/kv/concepts/how-kv-works/) | Leitura por pacote, armazenamento e operações sujeitos a cotas. Requer configurar o vínculo e lidar com consistência eventual. | Considerar pacotes versionados se a curadoria passar a ter calendário próprio. |
 | [D1](https://developers.cloudflare.com/d1/platform/pricing/) | Consultas por filtros, custo por linhas lidas e escritas e armazenamento. Exige esquema, índices e migrações. | Adiar até a seleção por filtros justificar a manutenção. |
+
+## Como entregar capas, minimapas e cenas
+
+Usar artes próprias, material fornecido com permissão ou acervo cuja licença permita a exibição e as alterações planejadas. Registrar origem, crédito, usos permitidos e validade por item. Conferir separadamente o direito de recortar, ocultar letras ou extrair quadros. Manter no repositório público apenas o que puder ser redistribuído.
+
+Preparar os recortes antes da partida. Para cada etapa, servir um arquivo independente, sem identificação da obra. Um desfoque aplicado só na tela deixaria o original acessível. Descrições para leitores de tela devem transmitir as pistas já abertas. Oferecer versão de baixo consumo e evitar que a cor seja a única forma de distinguir opções.
+
+| Entrega | Carga, custo e operação | Decisão |
+| --- | --- | --- |
+| Arquivos pequenos [incluídos no Worker](https://developers.cloudflare.com/workers/wrangler/bundling/) | Uma requisição por imagem exibida, sem novo serviço. Cada alteração exige deploy e aumenta o pacote. | Preferir no ensaio de cinco rodadas estáticas, se couber nos limites medidos. |
+| Arquivos públicos no [Pages](https://developers.cloudflare.com/pages/platform/limits/) | Deploy simples para recursos comuns. As versões ficam acessíveis fora da rodada. | Reservar para ícones e elementos decorativos. |
+| [R2 privado por Worker](https://developers.cloudflare.com/r2/api/workers/workers-api-usage/) | Exige configurar armazenamento e acompanhar [custos por volume e operações](https://developers.cloudflare.com/r2/pricing/). Permite atualizar arquivos separadamente. | Reavaliar para vídeo ou acervo maior, antes de habilitar qualquer serviço. |
+
+Uma sala cheia de dez rodadas com três imagens por pessoa por rodada pode pedir 360 imagens, sem contar reconexões. Medir o peso transferido antes de incluir vídeo. Se a imagem inicial falhar, substituir a pergunta para todos antes do relógio. Se uma etapa falhar durante a disputa, anular a rodada para todos, restaurar o placar e usar uma reserva. Sem reserva, encerrar pelo total realmente jogado.
 
 ## Ordem de validação
 
