@@ -8,6 +8,7 @@ Proposta para discussão. Hoje só Música é jogável. A primeira mudança a va
 | --- | --- | --- |
 | [Séries](series.md) | Elenco cruzado | Raio-X de temporadas |
 | [Filmes](filmes.md) | Que filme é esse? | Da cena ao cartaz |
+| [Jogos](jogos.md) | Minimapa | Controle às cegas |
 
 ## Um caminho curto para jogar
 
