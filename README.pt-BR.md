@@ -4,7 +4,7 @@
 
 Um quiz feito das suas playlists. Cole uma playlist do YouTube ou do Spotify, ouça um trecho e diga qual é a música. Sozinho, ou numa sala em que cada um traz a própria playlist.
 
-**Jogue: <https://cuebit.xbryangamerjbb18.workers.dev>**
+**Jogue: <https://cuebit.pages.dev>**
 
 - 19 modos: clássico, guarda ou arrisca, juntos, duas de uma vez, ao contrário, abafado, só capas, sem opções, sabotagem, sobrevivência e mais.
 - Salas de até 12 pessoas por código de 4 letras ou QR code, sem conta. O trecho toca junto em todos os aparelhos, ou só no de quem criou.
@@ -18,7 +18,7 @@ Precisa de Node 24 e pnpm. Sem chaves e sem conta.
 ```sh
 pnpm install
 pnpm run types                       # tipos do Worker, uma vez
-pnpm run build && pnpm run dev:api   # API na porta 8787
+pnpm run dev:api                     # API na porta 8787
 pnpm run dev:web                     # em outro terminal: o site, com proxy pra API
 ```
 
@@ -26,14 +26,15 @@ Antes de mandar uma mudança, rode `pnpm run check`.
 
 ## Colocar o seu no ar
 
-Roda no Cloudflare Workers com Durable Objects e cabe no plano grátis.
+O site roda no Cloudflare Pages e a API num Worker com Durable Objects, os dois no plano grátis. Nome no Pages é único: troque o `name` em `pages/wrangler.jsonc` e use ele abaixo.
 
 ```sh
 pnpm exec wrangler login
+pnpm exec wrangler pages project create <nome> --production-branch main --force   # uma vez; sem --force o wrangler cria um Worker
 pnpm run deploy
 ```
 
-Se o seu login tem mais de uma conta na Cloudflare, coloque `CLOUDFLARE_ACCOUNT_ID=...` num arquivo `.env`.
+Se o seu login tem mais de uma conta na Cloudflare, coloque `CLOUDFLARE_ACCOUNT_ID=...` num arquivo `.env`, aqui e em `pages/`.
 
 ## Mexer
 

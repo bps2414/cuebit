@@ -1,0 +1,8 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "cuebit",
+  "pages_build_output_dir": "../dist",
+  "compatibility_date": "2026-12-15",
+  // The Worker in ../wrangler.jsonc, which has no public address of its own.
+  "services": [{ "binding": "API", "service": "cuebit" }]
+}

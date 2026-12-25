@@ -1,9 +1,9 @@
 # How it works
 
 ```
-browser (src/)  --HTTP-->  Worker (worker/index.ts)  -->  Playlist object, one per playlist
-       |                                              -->  Room object, one per room
-       +------------- WebSocket ------------------------------^
+browser (src/)  --HTTP-->  Pages (pages/)  -->  Worker (worker/index.ts)  -->  Playlist object, one per playlist
+       |                                                                    -->  Room object, one per room
+       +------------- WebSocket, same way ------------------------------------------^
        +------------- clips and covers, straight from Deezer
 ```
 
@@ -15,6 +15,7 @@ browser (src/)  --HTTP-->  Worker (worker/index.ts)  -->  Playlist object, one p
 | `worker/playlist.ts` | `Playlist`: keeps the tracks of one playlist and their matches |
 | `worker/room.ts` | `Room`: rules, clock, points |
 | `src/` | The site, in Svelte 5 |
+| `pages/` | Puts the site online and passes `/api` on to the Worker |
 
 ## From a link to a clip
 

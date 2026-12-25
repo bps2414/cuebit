@@ -4,7 +4,7 @@
 
 A quiz made of your own playlists. Paste a YouTube or Spotify playlist, hear a short clip, name the song. Play alone, or open a room where everybody brings their own playlist.
 
-**Play it: <https://cuebit.xbryangamerjbb18.workers.dev>** (the interface is in Portuguese for now)
+**Play it: <https://cuebit.pages.dev>** (the interface is in Portuguese for now)
 
 - 19 modes: classic, bank or risk it, co-op, two songs at once, backwards, muffled, covers only, type the name, sabotage, survival and more.
 - Rooms of up to 12 people with a 4-letter code or a QR code, and no accounts. Every phone plays the clip in step, or only the host's does.
@@ -18,7 +18,7 @@ You need Node 24 and pnpm. No keys and no accounts.
 ```sh
 pnpm install
 pnpm run types                       # Worker types, once
-pnpm run build && pnpm run dev:api   # API on port 8787
+pnpm run dev:api                     # API on port 8787
 pnpm run dev:web                     # in another terminal: the site, proxied to the API
 ```
 
@@ -26,14 +26,15 @@ Before sending a change, run `pnpm run check`.
 
 ## Put your own online
 
-It runs on Cloudflare Workers with Durable Objects, and fits the free plan.
+The site runs on Cloudflare Pages and the API on a Worker with Durable Objects, both within the free plan. Pages names are unique, so change `name` in `pages/wrangler.jsonc` and use it below.
 
 ```sh
 pnpm exec wrangler login
+pnpm exec wrangler pages project create <name> --production-branch main --force   # once; without --force wrangler makes a Worker instead
 pnpm run deploy
 ```
 
-If your login has more than one Cloudflare account, put `CLOUDFLARE_ACCOUNT_ID=...` in a `.env` file.
+If your login has more than one Cloudflare account, put `CLOUDFLARE_ACCOUNT_ID=...` in a `.env` file, both here and in `pages/`.
 
 ## Change it
 

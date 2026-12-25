@@ -9,7 +9,7 @@
     "types": "wrangler types worker/worker-configuration.d.ts",
     "check": "svelte-check --tsconfig ./tsconfig.json && tsc -p worker/tsconfig.json",
     "build": "vite build",
-    "deploy": "vite build && wrangler deploy"
+    "deploy": "vite build && wrangler deploy && wrangler pages deploy --cwd pages --branch main"
   },
   "dependencies": {
     "@fontsource-variable/archivo": "^5.3.1",
