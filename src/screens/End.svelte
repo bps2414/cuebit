@@ -6,7 +6,7 @@
   import type { Game } from '../lib/game.svelte.ts'
   import Icon from '../lib/Icon.svelte'
   import { unlock } from '../lib/audio.ts'
-  import { addHeard, updateRecord } from '../lib/store.ts'
+  import { updateRecord } from '../lib/store.ts'
 
   let { game, snap, go, onback }: { game: Game; snap: Snapshot; go: (to: string) => void; onback?: () => void } = $props()
 
@@ -23,7 +23,7 @@
       (mode.rule !== 'lives' || survived(ranking[0]!) === survived(ranking[1]!)),
   )
   const title = $derived(
-    snap.solo ? me.score.toLocaleString('pt-BR') : tie ? 'Empate' : ranking[0]!.n === snap.me ? 'Você venceu' : `${ranking[0]!.name} venceu`,
+    snap.solo ? me.score.toLocaleString('pt-BR') : mode.rule === 'coop' ? `Vocês fizeram ${me.score.toLocaleString('pt-BR')}` : tie ? 'Empate' : ranking[0]!.n === snap.me ? 'Você venceu' : `${ranking[0]!.name} venceu`,
   )
 
   let busy = $state(false)
@@ -33,7 +33,6 @@
 
   let record = $state(0)
   onMount(() => {
-    addHeard(history.map((h) => h.song.vid))
     if (snap.solo) record = updateRecord(snap.settings, me.score)
   })
 
@@ -135,7 +134,7 @@
           <li>
             <a href={songLink(h.song.vid)} target="_blank" rel="noreferrer">
               <img src={coverUrl(h.song.cover, 120)} alt="" width="56" height="56" loading="lazy" />
-              <span><b>{h.song.title}</b><small>{h.song.artist}</small></span>
+              <span><b>{h.song.title}{h.second ? ` + ${h.second.title}` : ''}</b><small>{h.song.artist}{h.second ? ` e ${h.second.artist}` : ''}</small></span>
             </a>
             <span class="marks">
               {#each snap.solo ? [me] : ranking as p (p.n)}

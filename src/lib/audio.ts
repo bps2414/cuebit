@@ -8,7 +8,7 @@ let bins: Uint8Array<ArrayBuffer>
 let volume = loadVolume()
 /** Invalidates a play() that is still loading when something newer happens. */
 let turn = 0
-let current: { src: AudioBufferSourceNode; gain: GainNode } | null = null
+let current: { srcs: AudioBufferSourceNode[]; gain: GainNode } | null = null
 const buffers = new Map<string, Promise<AudioBuffer | null>>()
 const listeners = new Set<() => void>()
 
@@ -59,8 +59,8 @@ export function preload(url: string): Promise<AudioBuffer | null> {
         return null
       })
     buffers.set(url, job)
-    // Decoded clips take about 10 MB each; two rounds are enough.
-    for (const key of buffers.keys()) if (buffers.size > 3) buffers.delete(key)
+    // Decoded clips take about 10 MB each; two rounds, of up to two songs, are enough.
+    for (const key of buffers.keys()) if (buffers.size > 4) buffers.delete(key)
   }
   return job
 }
@@ -74,44 +74,40 @@ function reversed(buffer: AudioBuffer): AudioBuffer {
 export function stop(fade = 0.25) {
   turn++
   if (!ctx || !current) return
-  const { src, gain } = current
+  const { srcs, gain } = current
   current = null
   const t = ctx.currentTime
   gain.gain.cancelScheduledValues(t)
   gain.gain.setTargetAtTime(0, t, fade / 3)
-  src.stop(t + fade + 0.1)
+  for (const src of srcs) src.stop(t + fade + 0.1)
 }
 
 /**
  * Plays a clip as if it had started `elapsed` seconds ago (negative means it is still to come),
- * so every phone lands on the same spot of the song.
+ * so every phone lands on the same spot of the song. Several urls play on top of each other.
  */
-export async function play(url: string, twist: Twist | null, elapsed: () => number, span: number) {
+export async function play(urls: string[], twist: Twist | null, start: number, elapsed: () => number, span: number) {
   const mine = ++turn
-  const buffer = await preload(url)
-  if (!buffer) return false
+  const clips = await Promise.all(urls.map(preload))
+  if (clips.some((b) => !b)) return false
   if (mine !== turn) return true
   const c = context()
   stop(0.15)
-  const src = c.createBufferSource()
-  src.buffer = twist?.reverse ? reversed(buffer) : buffer
   const rate = twist?.rate ?? 1
-  src.playbackRate.value = rate
-
   const gain = c.createGain()
   // Counting the speaker delay is what keeps two phones side by side in step.
   const late = elapsed() + (c.outputLatency || c.baseLatency || 0)
   const at = c.currentTime + Math.max(0, -late)
-  const offset = Math.max(0, late) * rate
-  if (offset >= buffer.duration) return true
+  const loud = clips.length > 1 ? 0.75 : 1
   gain.gain.setValueAtTime(0, at)
-  gain.gain.linearRampToValueAtTime(1, at + 0.06)
+  gain.gain.linearRampToValueAtTime(loud, at + 0.06)
   if (twist?.clip) {
     const cut = at + twist.clip - Math.max(0, late)
     if (cut <= c.currentTime) return true
-    gain.gain.setValueAtTime(1, Math.max(at + 0.06, cut - 0.08))
+    gain.gain.setValueAtTime(loud, Math.max(at + 0.06, cut - 0.08))
     gain.gain.linearRampToValueAtTime(0, Math.max(at + 0.07, cut))
   }
+  let input: AudioNode = gain
   if (twist && twist.muffle !== 'none') {
     const filter = c.createBiquadFilter()
     filter.type = 'lowpass'
@@ -121,11 +117,21 @@ export async function play(url: string, twist: Twist | null, elapsed: () => numb
       filter.frequency.setValueAtTime(180 * (9000 / 180) ** progress, at)
       if (progress < 1) filter.frequency.exponentialRampToValueAtTime(9000, at + span * (1 - progress))
     } else filter.frequency.value = 320
-    src.connect(filter).connect(gain)
-  } else src.connect(gain)
+    filter.connect(gain)
+    input = filter
+  }
   gain.connect(out)
-  src.start(at, offset)
-  current = { src, gain }
+  const srcs = clips.map((clip) => {
+    const src = c.createBufferSource()
+    src.buffer = twist?.reverse ? reversed(clip!) : clip!
+    src.playbackRate.value = rate
+    // Long rounds outlast the 30 second clip.
+    src.loop = true
+    src.connect(input)
+    src.start(at, (start + Math.max(0, late) * rate) % clip!.duration)
+    return src
+  })
+  current = { srcs, gain }
   return true
 }
 

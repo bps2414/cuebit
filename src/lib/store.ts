@@ -36,11 +36,11 @@ export const saveRoom = (code: string) => write('room', code)
 
 /** Songs heard lately, so new games draw fresh ones first. */
 export const loadHeard = () => read<string[]>('heard', [])
-export const addHeard = (vids: string[]) => write('heard', [...new Set([...loadHeard(), ...vids])].slice(-150))
+export const addHeard = (vids: string[]) => write('heard', [...loadHeard().filter((v) => !vids.includes(v)), ...vids].slice(-400))
 
 /** Returns the previous best and stores the new one when it is higher. */
 export function updateRecord(s: Settings, score: number): number {
-  const key = `record:${s.mode}:${s.rounds}:${s.seconds}`
+  const key = `record:${s.mode}:${s.rounds}:${s.seconds}:${s.speed}:${s.hints}:${s.level}`
   const best = read(key, 0)
   if (score > best) write(key, score)
   return best

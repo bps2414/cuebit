@@ -1,0 +1,99 @@
+<script lang="ts">
+  import { MODES, type Mode } from '../../shared/modes.ts'
+  import { HINT_CHOICES, PAUSE_CHOICES, ROUND_CHOICES, SECOND_CHOICES, type Settings } from '../../shared/types.ts'
+  import Segmented from './Segmented.svelte'
+  let { value, room = false, onset }: { value: Settings; room?: boolean; onset: (s: Partial<Settings>) => void } = $props()
+  const mode: Mode = $derived(MODES[value.mode])
+  const plain = (list: number[], unit = '') => list.map((value) => ({ value, text: `${value}${unit}` }))
+</script>
+
+<section>
+  <div class="row">
+    {#if mode.rule !== 'lives'}
+      <Segmented label="Quantas músicas" value={value.rounds} options={plain(ROUND_CHOICES)} onpick={(rounds) => onset({ rounds })} />
+    {/if}
+    <Segmented label="Segundos pra responder" value={value.seconds} options={plain(SECOND_CHOICES)} onpick={(seconds) => onset({ seconds })} />
+    {#if !mode.hard}
+      <Segmented
+        label="Dificuldade"
+        value={value.level}
+        options={[
+          { value: 'normal', text: 'Normal' },
+          { value: 'hard', text: 'Difícil' },
+        ]}
+        onpick={(level) => onset({ level })}
+      />
+    {/if}
+    {#if mode.calm}
+      <p>Nesse modo, responder rápido não dá ponto a mais.</p>
+    {:else if mode.rule !== 'first'}
+      <Segmented
+        label="Responder rápido vale mais?"
+        value={value.speed}
+        options={[
+          { value: 'off', text: 'Não' },
+          { value: 'light', text: 'Um pouco' },
+          { value: 'full', text: 'Muito' },
+        ]}
+        onpick={(speed) => onset({ speed })}
+      />
+    {/if}
+  </div>
+  {#if value.level === 'hard' && !mode.hard}
+    <p class="hard">Seis opções sem capa nem artista, e a música toca só alguns segundos.</p>
+  {/if}
+  <details>
+    <summary>Mais opções</summary>
+    <div class="row">
+      <Segmented
+        label="Dicas por pessoa"
+        value={value.hints}
+        options={HINT_CHOICES.map((value) => ({ value, text: value ? String(value) : 'Sem' }))}
+        onpick={(hints) => onset({ hints })}
+      />
+      <Segmented label="Pausa entre as músicas" value={value.pause} options={plain(PAUSE_CHOICES, ' s')} onpick={(pause) => onset({ pause })} />
+      {#if room && mode.rule !== 'sabotage'}
+        <Segmented
+          label="Onde sai o som"
+          value={value.sound}
+          options={[
+            { value: 'all', text: 'Em todos' },
+            { value: 'host', text: 'Só em quem criou' },
+          ]}
+          onpick={(sound) => onset({ sound })}
+        />
+      {/if}
+    </div>
+  </details>
+</section>
+
+<style>
+  section {
+    margin-top: -20px;
+  }
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 20px 32px;
+  }
+  p {
+    max-width: 30ch;
+    padding-bottom: 6px;
+    color: var(--soft);
+  }
+  .hard {
+    max-width: 46ch;
+    margin-top: 12px;
+  }
+  summary {
+    width: max-content;
+    margin-top: 18px;
+    padding: 8px 0;
+    font-weight: 650;
+    cursor: pointer;
+  }
+  details .row {
+    padding-top: 10px;
+  }
+</style>

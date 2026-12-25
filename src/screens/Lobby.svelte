@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { renderSVG } from 'uqr'
-  import { coverUrl, listLink, songCount, ROUND_CHOICES, SECOND_CHOICES, type ListSummary, type Snapshot } from '../../shared/types.ts'
+  import { coverUrl, listLink, songCount, type ListSummary, type Snapshot } from '../../shared/types.ts'
   import { MODES } from '../../shared/modes.ts'
   import AddList from '../lib/AddList.svelte'
   import { getFeatured, listName } from '../lib/api.ts'
@@ -9,7 +9,7 @@
   import Icon from '../lib/Icon.svelte'
   import ListTile from '../lib/ListTile.svelte'
   import ModePicker from '../lib/ModePicker.svelte'
-  import Segmented from '../lib/Segmented.svelte'
+  import SettingsPicker from '../lib/SettingsPicker.svelte'
   import { loadLists, saveLists } from '../lib/store.ts'
 
   let { game, snap, go, onreview }: { game: Game; snap: Snapshot; go: (to: string) => void; onreview?: () => void } = $props()
@@ -132,33 +132,7 @@
 
     <ModePicker value={snap.settings.mode} onpick={(mode) => game.send({ t: 'settings', settings: { mode } })} />
 
-    <section class="options">
-      {#if snap.settings.mode !== 'sobrevivencia'}
-        <Segmented
-          label="Músicas"
-          value={snap.settings.rounds}
-          options={ROUND_CHOICES.map((value) => ({ value, text: String(value) }))}
-          onpick={(rounds) => game.send({ t: 'settings', settings: { rounds } })}
-        />
-      {/if}
-      <Segmented
-        label="Tempo pra responder"
-        value={snap.settings.seconds}
-        options={SECOND_CHOICES.map((value) => ({ value, text: `${value} s` }))}
-        onpick={(seconds) => game.send({ t: 'settings', settings: { seconds } })}
-      />
-      {#if snap.settings.mode !== 'sabotagem'}
-        <Segmented
-          label="Onde sai o som"
-          value={snap.settings.sound}
-          options={[
-            { value: 'all', text: 'Em todos' },
-            { value: 'host', text: 'Só em quem criou' },
-          ]}
-          onpick={(sound) => game.send({ t: 'settings', settings: { sound } })}
-        />
-      {/if}
-    </section>
+    <SettingsPicker value={snap.settings} room onset={(settings) => game.send({ t: 'settings', settings })} />
   </main>
 
   <div class="dock">
@@ -311,12 +285,6 @@
     grid-template-columns: repeat(auto-fill, minmax(min(124px, 28vw), 1fr));
     gap: 20px 14px;
     margin-top: 22px;
-  }
-  .options {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 20px 32px;
-    margin-top: -24px;
   }
   .dock {
     position: sticky;

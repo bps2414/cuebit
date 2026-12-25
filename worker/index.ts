@@ -1,4 +1,4 @@
-import { ROUND_CHOICES, type ListSummary } from '../shared/types.ts'
+import { DEFAULT_SETTINGS, type ListSummary } from '../shared/types.ts'
 import { FEATURED } from '../shared/featured.ts'
 import { cleanSettings, MAX_LISTS } from './room.ts'
 import { parseSpotify } from './spotify.ts'
@@ -54,9 +54,9 @@ async function route(req: Request, env: Env): Promise<Response> {
       if (!/^[\w-]{16,64}$/.test(pid)) return fail('Recarregue a página e tente de novo.')
       const solo = body.solo === true
       const strings = Array.isArray(body.lists) ? body.lists.map(String).slice(0, MAX_LISTS) : []
-      const avoid = Array.isArray(body.avoid) ? body.avoid.map(String).slice(-200) : []
+      const avoid = Array.isArray(body.avoid) ? body.avoid.map(String).slice(-400) : []
       const settings = cleanSettings(
-        { mode: 'classico', rounds: ROUND_CHOICES[1]!, seconds: 15, sound: 'all' },
+        DEFAULT_SETTINGS,
         body.settings as object | undefined,
         solo,
       )

@@ -1,9 +1,15 @@
 import { DurableObject } from 'cloudflare:workers'
-import { CURSE_IDS, CURSES, LIVES, MODE_IDS, MODES, twistFor, type CurseId, type Twist } from '../shared/modes.ts'
+import { CURSE_IDS, CURSES, LIVES, MODE_IDS, MODES, twistsFor, type Ask, type CurseId, type Mode, type Twist } from '../shared/modes.ts'
+import { shuffle } from '../shared/random.ts'
 import {
-  HINTS,
+  DEFAULT_SETTINGS,
+  HINT_CHOICES,
+  pairCode,
+  pairOf,
+  PAUSE_CHOICES,
   ROUND_CHOICES,
   SECOND_CHOICES,
+  SPEED_CHOICES,
   type ClientMsg,
   type Option,
   type Phase,
@@ -41,23 +47,29 @@ interface Player {
   lives: number
   outAt: number | null
   hints?: number
+  pot?: number
 }
 interface Track extends Song {
   dz: number
 }
 interface Round {
   track: Track
+  /** The other song when two play at once. */
+  second?: Track | null
   twist: Twist
   options: Option[]
   /** Options ruled out per player who asked for a hint. */
   hints?: Record<number, number[]>
   correct: number
   preview: string | null
+  preview2?: string | null
+  offset?: number
   previewAt: number
   startAt: number
   endsAt: number
   curse: { by: number; id: CurseId } | null
   picks: Record<number, Pick>
+  gains?: Record<number, number>
 }
 interface State {
   code: string
@@ -91,14 +103,21 @@ export interface CreateRoom {
   avoid: string[]
 }
 
-const shuffle = <T>(list: T[]): T[] => {
-  const a = [...list]
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1))
-    ;[a[i], a[j]] = [a[j]!, a[i]!]
-  }
-  return a
+/** Deals a playlist so that no artist comes back before the others had a turn. */
+function spread(tracks: Track[]): Track[] {
+  const times = new Map<string, number>()
+  return shuffle(tracks)
+    .map((t) => {
+      const artist = norm(t.artist)
+      const nth = times.get(artist) ?? 0
+      times.set(artist, nth + 1)
+      return { t, nth }
+    })
+    .sort((a, b) => a.nth - b.nth)
+    .map(({ t }) => t)
 }
+
+const rightOnes = (r: Round) => (r.twist.ask === 'pair' ? pairOf(r.correct) : [r.correct])
 
 export function cleanSettings(base: Settings, input: Partial<Settings> | undefined, solo: boolean): Settings {
   const s = { ...base }
@@ -106,6 +125,10 @@ export function cleanSettings(base: Settings, input: Partial<Settings> | undefin
   if (ROUND_CHOICES.includes(input?.rounds as number)) s.rounds = input!.rounds!
   if (SECOND_CHOICES.includes(input?.seconds as number)) s.seconds = input!.seconds!
   if (input?.sound === 'all' || input?.sound === 'host') s.sound = input.sound
+  if (SPEED_CHOICES.includes(input?.speed as 'off')) s.speed = input!.speed!
+  if (HINT_CHOICES.includes(input?.hints as number)) s.hints = input!.hints!
+  if (PAUSE_CHOICES.includes(input?.pause as number)) s.pause = input!.pause!
+  if (input?.level === 'normal' || input?.level === 'hard') s.level = input.level
   // Each player hears something different here, so one shared speaker cannot work.
   if (s.mode === 'sabotagem') s.sound = 'all'
   return s
@@ -119,6 +142,8 @@ export class Room extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
+    // Rooms saved by an earlier version lack the newer settings.
+    if (this.s) this.s.settings = { ...DEFAULT_SETTINGS, ...this.s.settings }
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('hb', 'hb'))
   }
 
@@ -199,6 +224,10 @@ export class Room extends DurableObject<Env> {
       player = { n, pid, name, score: 0, streak: 0, hits: 0, ready: false, lives: LIVES, outAt: null }
       // Whoever arrives mid-game plays along, except in survival.
       if (s.phase !== 'lobby' && MODES[s.settings.mode].rule === 'lives') Object.assign(player, { lives: 0, outAt: -1 })
+      if (s.phase !== 'lobby' && MODES[s.settings.mode].rule === 'coop' && s.players[0]) {
+        player.score = s.players[0].score
+        player.lives = s.players[0].lives
+      }
       s.players.push(player)
       if (s.phase === 'lobby') this.unready()
     }
@@ -210,7 +239,7 @@ export class Room extends DurableObject<Env> {
 
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
     const s = this.s
-    if (!s || typeof raw !== 'string' || raw.length > 2000) return
+    if (!s || typeof raw !== 'string' || raw.length > 14_000) return
     if (!this.allow(ws)) return ws.close(4003, 'Mensagens demais. Entre de novo.')
     let m: ClientMsg
     try {
@@ -236,6 +265,19 @@ export class Room extends DurableObject<Env> {
         return this.commit()
       case 'guess':
         return this.guess(ws, me, m.i, String(m.text ?? '').slice(0, 120))
+      case 'heard': {
+        if (!Array.isArray(m.vids)) return
+        const known = new Set(s.avoid)
+        const extra = m.vids.filter((v) => typeof v === 'string' && v.length <= 22 && !known.has(v)).slice(-400)
+        if (!extra.length) return
+        s.avoid = [...extra, ...s.avoid].slice(-800)
+        return this.save()
+      }
+      case 'bank':
+        if (s.phase !== 'reveal' || m.i !== s.cur || !me.pot) return
+        me.score += me.pot
+        me.pot = 0
+        return this.commit()
       case 'hint':
         return this.hint(me, m.i)
       case 'lobby':
@@ -247,7 +289,7 @@ export class Room extends DurableObject<Env> {
         await this.ctx.storage.setAlarm(Date.now() + IDLE_MS)
         return this.commit()
       case 'next':
-        if (s.phase === 'reveal' && m.i === s.cur && (s.solo || me.n === this.host())) return this.advance()
+        if (s.phase === 'reveal' && m.i === s.cur && (s.solo || (me.n === this.host() && MODES[s.settings.mode].rule !== 'bank'))) return this.advance()
         return
       case 'agree':
         if (!this.editable() || s.solo || me.ready === !!m.on) return
@@ -386,7 +428,7 @@ export class Room extends DurableObject<Env> {
   private async build(): Promise<string | null> {
     const s = this.s!
     const modeId = s.settings.mode
-    const mode = MODES[modeId]
+    const mode: Mode = MODES[modeId]
     if (!s.lists.length) return 'Coloque pelo menos uma playlist.'
     if (mode.rule === 'duel' && !this.here().every((p) => s.lists.some((l) => l.owner === p.n)))
       return 'No Duelo de gostos cada um coloca a própria playlist. Falta a de alguém.'
@@ -411,15 +453,20 @@ export class Room extends DurableObject<Env> {
     }
     const pool = [...all.values()]
     const manyArtists = new Set(pool.map((t) => norm(t.artist))).size >= 4
+    const manyCovers = new Set(pool.map((t) => t.cover)).size >= 4
+    const fits = (ask: Ask) => (ask === 'artist' ? manyArtists : ask === 'cover' ? manyCovers : true)
     if (modeId === 'artista' && !manyArtists) return 'O modo Quem canta? precisa de pelo menos 4 artistas diferentes nas playlists.'
+    if (modeId === 'capas' && !manyCovers) return 'O modo Qual é a capa? precisa de músicas de pelo menos 4 álbuns diferentes.'
     if (new Set(pool.map((t) => norm(t.title))).size < 4)
       return 'Achei poucas músicas com trecho nessas playlists. Coloque outra ou tente de novo em alguns segundos.'
 
-    // Take turns between playlists so a huge one does not drown the others.
-    const avoid = new Set(s.avoid)
+    // Never heard first, then whatever was heard longest ago. Take turns between playlists so a huge
+    // one does not drown the others.
+    const recency = new Map(s.avoid.map((vid, i) => [vid, i + Math.random() * 15]))
     const queues = shuffle([...groups.values()]).map((g) => {
-      const mixed = shuffle(g)
-      return [...mixed.filter((t) => !avoid.has(t.vid)), ...mixed.filter((t) => avoid.has(t.vid))]
+      const fresh = g.filter((t) => !recency.has(t.vid))
+      const heard = g.filter((t) => recency.has(t.vid)).sort((a, b) => recency.get(a.vid)! - recency.get(b.vid)!)
+      return [...spread(fresh), ...heard]
     })
     const drawn: Track[] = []
     const used = new Set<Track>()
@@ -435,28 +482,46 @@ export class Room extends DurableObject<Env> {
     }
     const count = Math.min(want, drawn.length)
     s.spares = drawn.slice(count)
-    s.rounds = shuffle(drawn.slice(0, count)).map((track) => this.deal(track, twistFor(modeId, manyArtists), pool))
-    s.avoid = [...s.avoid, ...s.rounds.map((r) => r.track.vid)].slice(-400)
+    const twists = twistsFor(modeId, count, mode.hard || s.settings.level === 'hard', fits)
+    const shown = new Map<Track, number>()
+    // Shuffled in short blocks: whose turn it is stays a surprise, and new songs still come before heard ones.
+    const order: Track[] = []
+    for (let at = 0; at < count; at += 6) order.push(...shuffle(drawn.slice(at, Math.min(count, at + 6))))
+    s.rounds = order.map((track, i) => this.deal(track, twists[i]!, pool, shown))
     s.saboteur = null
     s.curse = null
     s.tries = 0
     this.preparing.clear()
-    for (const p of s.players) Object.assign(p, { score: 0, streak: 0, hits: 0, lives: LIVES, outAt: null, ready: false, hints: HINTS })
+    for (const p of s.players) Object.assign(p, { score: 0, streak: 0, hits: 0, lives: LIVES, outAt: null, ready: false, hints: s.settings.hints, pot: 0 })
     return null
   }
 
-  private deal(track: Track, twist: Twist, pool: Track[]): Round {
-    const round: Round = { track, twist, options: [], correct: 0, preview: null, previewAt: 0, startAt: 0, endsAt: 0, curse: null, picks: {} }
+  /** `shown` counts how often each song was already on screen, so the options rotate too. */
+  private deal(track: Track, twist: Twist, pool: Track[], shown = new Map<Track, number>()): Round {
+    const round: Round = {
+      track, second: null, twist, options: [], correct: 0, preview: null, preview2: null, previewAt: 0,
+      offset: 0, startAt: 0, endsAt: 0, curse: null, picks: {}, gains: {},
+    }
     if (twist.ask === 'type') return round
-    const key = (t: Track) => norm(twist.ask === 'artist' ? t.artist : t.title)
+    const key = (t: Track) => (twist.ask === 'cover' ? t.cover : norm(twist.ask === 'artist' ? t.artist : t.title))
     const taken = new Set([key(track)])
     const wrong: Track[] = []
     const artists = new Set([norm(track.artist)])
-    const mixed = shuffle(pool)
+    const mixed = shuffle(pool).sort((a, b) => (shown.get(a) ?? 0) - (shown.get(b) ?? 0))
+    const want = twist.bare ? 5 : 3
+    // With the names hidden, songs by the same voice are the hardest to tell apart.
+    if (twist.bare && twist.ask === 'song') {
+      for (const t of mixed) {
+        if (wrong.length >= 3) break
+        if (norm(t.artist) !== norm(track.artist) || taken.has(key(t))) continue
+        taken.add(key(t))
+        wrong.push(t)
+      }
+    }
     // Four different artists; one only repeats when the playlists have no one else.
     for (const repeat of [false, true]) {
       for (const t of mixed) {
-        if (wrong.length >= 3) break
+        if (wrong.length >= want) break
         if (taken.has(key(t)) || (!repeat && artists.has(norm(t.artist)))) continue
         taken.add(key(t))
         artists.add(norm(t.artist))
@@ -464,11 +529,16 @@ export class Room extends DurableObject<Env> {
       }
     }
     const cards = shuffle([track, ...wrong])
+    for (const t of cards) shown.set(t, (shown.get(t) ?? 0) + 1)
     round.correct = cards.indexOf(track)
+    if (twist.ask === 'pair') {
+      round.second = wrong[0] ?? null
+      round.correct = pairCode(round.correct, cards.indexOf(wrong[0]!))
+    }
     round.options = cards.map((t) => ({
-      ...(twist.ask === 'artist' ? { title: t.artist, artist: '' } : { title: t.title, artist: t.artist }),
+      ...(twist.ask === 'artist' ? { title: t.artist, artist: '' } : { title: t.title, artist: twist.bare ? '' : t.artist }),
       // Where the big cover slowly comes into focus, small ones next to the names would answer it.
-      ...(twist.muffle !== 'open' && { cover: t.cover }),
+      ...(((twist.muffle !== 'open' && !twist.bare) || twist.ask === 'cover') && { cover: t.cover }),
     }))
     return round
   }
@@ -500,16 +570,24 @@ export class Room extends DurableObject<Env> {
     const s = this.s!
     const round = s.rounds[i]
     if (!round || round.preview) return
-    round.preview = await freshPreview(round.track.dz)
-    while (!round.preview && s.spares.length) {
-      const spare = s.spares[0]!
-      const preview = await freshPreview(spare.dz)
-      s.spares = s.spares.filter((t) => t !== spare)
-      if (!preview) continue
-      const pool = [...s.rounds.map((r) => r.track), ...s.spares]
-      Object.assign(round, this.deal(spare, round.twist, pool), { preview })
-      if (round.twist.ask !== 'type' && round.options.length < 4) round.preview = null
+    const load = async (r: Round) => {
+      const [one, two] = await Promise.all([freshPreview(r.track.dz), r.second ? freshPreview(r.second.dz) : null])
+      return one && (two || !r.second) ? { preview: one, preview2: two } : null
     }
+    let clips = await load(round)
+    while (!clips && s.spares.length) {
+      const spare = s.spares[0]!
+      const pool = [...s.rounds.map((r) => r.track), ...s.spares]
+      const redone = this.deal(spare, round.twist, pool)
+      const usable = round.twist.ask === 'type' || redone.options.length >= 4
+      const found = usable ? await load(redone) : null
+      s.spares = s.spares.filter((t) => t !== spare)
+      if (!found) continue
+      Object.assign(round, redone)
+      clips = found
+    }
+    // Both links land together, so nobody starts loading half a round.
+    if (clips) Object.assign(round, clips)
     round.previewAt = Date.now()
     this.save()
   }
@@ -560,8 +638,15 @@ export class Room extends DurableObject<Env> {
     const s = this.s!
     const round = s.rounds[s.cur]!
     s.phase = 'play'
+    // Only what is really played counts as heard.
+    const vids = [round.track.vid, ...(round.second ? [round.second.vid] : [])]
+    s.avoid = [...s.avoid.filter((v) => !vids.includes(v)), ...vids].slice(-800)
     round.startAt = Date.now() + (s.cur === 0 ? 3400 : 900)
     round.endsAt = round.startAt + (round.twist.ask === 'type' ? s.settings.seconds + 5 : s.settings.seconds) * 1000
+    // Start anywhere that still leaves enough of the 30 second clip, so a song does not always sound the same.
+    const { clip, rate } = round.twist
+    const need = clip || ((round.endsAt - round.startAt) / 1000 + s.settings.pause) * rate
+    round.offset = Math.round(Math.max(0, 29 - need) * Math.random() * 10) / 10
     await this.schedule(round.endsAt - Date.now() + GRACE_MS)
     this.commit()
   }
@@ -580,10 +665,16 @@ export class Room extends DurableObject<Env> {
     const ms = Math.min(span, Math.max(0, Date.now() - round.startAt))
     let pts = 0
     if (choice === round.correct) {
-      pts = 500 + Math.round((500 * (1 - ms / span)) / 10) * 10 + Math.min(me.streak, 5) * 50
-      if (MODES[s.settings.mode].rule === 'duel' && s.lists.some((l) => l.owner === me.n) && !round.track.owners.includes(me.n)) pts *= 2
+      const { calm, rule }: Mode = MODES[s.settings.mode]
+      const speed = calm ? 'off' : s.settings.speed
+      const prize = { off: 0, light: 200, full: 500 }[speed]
+      const streak = { off: 0, light: 20, full: 50 }[speed]
+      pts = rule === 'steal' ? 500 : 1000 - prize + Math.round((prize * (1 - ms / span)) / 10) * 10 + Math.min(me.streak, 5) * streak
+      if (rule === 'duel' && s.lists.some((l) => l.owner === me.n) && !round.track.owners.includes(me.n)) pts *= 2
       if (round.hints?.[me.n]) pts = Math.round(pts / 20) * 10
     }
+    // One of the two songs is worth something too.
+    if (round.twist.ask === 'pair' && !pts && pairOf(choice).some((c) => rightOnes(round).includes(c))) pts = round.hints?.[me.n] ? 200 : 400
     if (MODES[s.settings.mode].rule === 'bet') pts = choice === round.correct ? pts * bet : bet > 1 ? -300 * bet : 0
     round.picks[me.n] = { i: choice, ms, pts }
     this.commit()
@@ -592,17 +683,20 @@ export class Room extends DurableObject<Env> {
 
   private async answer(me: Player, i: number, choice: number, bet?: number) {
     const round = this.open(me, i)
-    if (!round || round.twist.ask === 'type' || !Number.isInteger(choice) || choice < 0 || choice >= round.options.length) return
-    if (round.hints?.[me.n]?.includes(choice)) return
+    if (!round || round.twist.ask === 'type' || !Number.isInteger(choice)) return
+    const chosen = round.twist.ask === 'pair' ? pairOf(choice) : [choice]
+    if (chosen.some((c) => c < 0 || c >= round.options.length || round.hints?.[me.n]?.includes(c))) return
+    if (chosen.length === 2 && chosen[0]! >= chosen[1]!) return
     await this.pick(me, round, choice, bet === 2 || bet === 3 ? bet : 1)
   }
 
   private hint(me: Player, i: number) {
+    const s = this.s!
     const round = this.open(me, i)
-    const left = me.hints ?? HINTS
+    const left = me.hints ?? s.settings.hints
     if (!round || left <= 0 || round.hints?.[me.n]) return
-    const wrong = round.options.map((_, o) => o).filter((o) => o !== round.correct)
-    round.hints = { ...round.hints, [me.n]: shuffle(wrong).slice(0, 2) }
+    const wrong = round.options.map((_, o) => o).filter((o) => !rightOnes(round).includes(o))
+    round.hints = { ...round.hints, [me.n]: shuffle(wrong).slice(0, wrong.length > 3 ? 3 : round.twist.ask === 'pair' ? 1 : 2) }
     me.hints = left - 1
     this.commit()
   }
@@ -627,28 +721,53 @@ export class Room extends DurableObject<Env> {
   private async reveal() {
     const s = this.s!
     const round = s.rounds[s.cur]!
-    const lives = MODES[s.settings.mode].rule === 'lives'
+    const { rule } = MODES[s.settings.mode]
     s.phase = 'reveal'
-    for (const p of s.players) {
-      if (p.outAt !== null) continue
-      const pick = round.picks[p.n]
-      if (pick && pick.i === round.correct) {
-        p.score += pick.pts
-        p.hits++
-        p.streak++
-      } else {
-        p.streak = 0
-        p.score = Math.max(0, p.score + (pick?.pts ?? 0))
-        if (lives && --p.lives <= 0) p.outAt = s.cur
+    const before = new Map(s.players.map((p) => [p.n, p.score]))
+    const playing = s.players.filter((p) => p.outAt === null)
+    const right = playing.filter((p) => round.picks[p.n]?.i === round.correct)
+    for (const p of playing) {
+      const won = right.includes(p)
+      const pts = round.picks[p.n]?.pts ?? 0
+      p.streak = won ? p.streak + 1 : 0
+      if (won) p.hits++
+      if (rule === 'lives' && !won && --p.lives <= 0) p.outAt = s.cur
+      if (rule !== 'coop' && rule !== 'bank') p.score = Math.max(0, p.score + pts)
+    }
+    if (rule === 'steal' && right.length) {
+      let loot = 0
+      const here = this.here()
+      for (const p of playing.filter((p) => !right.includes(p) && here.includes(p))) {
+        const lost = Math.min(300, p.score)
+        p.score -= lost
+        loot += lost
+      }
+      for (const p of right) p.score += Math.round(loot / right.length)
+    }
+    if (rule === 'coop') {
+      const team = playing.filter((p) => round.picks[p.n] || this.here().includes(p))
+      const sum = team.reduce((n, p) => n + (round.picks[p.n]?.pts ?? 0), 0)
+      for (const p of s.players) {
+        p.score += Math.round(sum / Math.max(1, team.length))
+        if (!right.length) p.lives--
+      }
+    }
+    round.gains = Object.fromEntries(s.players.map((p) => [p.n, p.score - before.get(p.n)!]))
+    if (rule === 'bank') {
+      for (const p of playing) {
+        const pot = p.pot ?? 0
+        // A hint halves the step: the pot stays instead of doubling.
+        const next = !right.includes(p) ? 0 : !pot ? 200 : round.hints?.[p.n] ? pot : Math.min(6400, pot * 2)
+        round.gains[p.n] = next - pot
+        p.pot = next
       }
     }
     const i = s.cur
-    if (MODES[s.settings.mode].rule === 'sabotage' && i + 1 < s.rounds.length) {
-      const right = Object.entries(round.picks).filter(([, p]) => p.i === round.correct)
-      right.sort(([, a], [, b]) => a.ms - b.ms)
-      s.saboteur = right[0] ? Number(right[0][0]) : null
+    if (rule === 'sabotage' && i + 1 < s.rounds.length) {
+      // The one behind gets the weapon, so being quick does not snowball.
+      s.saboteur = shuffle(right).sort((a, b) => a.score - b.score)[0]?.n ?? null
     }
-    await this.schedule(s.solo ? 5000 : 7500)
+    await this.schedule(s.settings.pause * 1000 + (s.saboteur !== null || (rule === 'bank' && !s.solo) ? 2000 : 0))
     this.commit()
     if (i + 1 < s.rounds.length && !this.over()) {
       await this.prepare(i + 1)
@@ -658,7 +777,9 @@ export class Room extends DurableObject<Env> {
 
   private over() {
     const s = this.s!
-    if (MODES[s.settings.mode].rule !== 'lives') return false
+    const { rule } = MODES[s.settings.mode]
+    if (rule === 'coop') return (s.players[0]?.lives ?? 0) <= 0
+    if (rule !== 'lives') return false
     return s.players.filter((p) => p.outAt === null).length <= (s.solo ? 0 : 1)
   }
 
@@ -674,6 +795,11 @@ export class Room extends DurableObject<Env> {
     s.rounds = s.rounds.slice(0, s.cur + 1).filter((r) => r.endsAt)
     s.phase = 'end'
     s.deadline = 0
+    // Whatever was still at risk when the songs ran out is safe.
+    for (const p of s.players) {
+      p.score += p.pot ?? 0
+      p.pot = 0
+    }
     await this.ctx.storage.setAlarm(Date.now() + IDLE_MS)
     this.commit()
   }
@@ -754,7 +880,7 @@ export class Room extends DurableObject<Env> {
       me: me.n,
       host,
       settings: s.settings,
-      hints: me.hints ?? HINTS,
+      hints: me.hints ?? s.settings.hints,
       players: s.players.map((p) => ({
         n: p.n,
         name: p.name,
@@ -766,6 +892,7 @@ export class Room extends DurableObject<Env> {
         ready: p.ready,
         lives: p.lives,
         outAt: p.outAt,
+        pot: p.pot ?? 0,
       })),
       lists: s.lists,
       total: s.rounds.length,
@@ -773,24 +900,29 @@ export class Room extends DurableObject<Env> {
         ? {
             i: s.cur,
             preview: r.preview,
-            cover: s.phase === 'reveal' || !r.options[0]?.cover ? r.track.cover : null,
+            preview2: r.preview2 ?? null,
+            offset: r.offset ?? 0,
+            cover: s.phase === 'reveal' || (!r.options[0]?.cover && !r.twist.bare) ? r.track.cover : null,
             cut: r.hints?.[me.n] ?? [],
             clue: r.twist.ask === 'type' && r.hints?.[me.n] ? clue(r.track) : '',
             twist: r.curse && r.curse.by !== me.n ? { ...r.twist, ...CURSES[r.curse.id].twist } : r.twist,
             curse: r.curse,
-            options: r.options,
+            // Covers only: the names would be sitting in the page for anyone to read.
+            options: r.twist.ask === 'cover' && s.phase !== 'reveal' ? r.options.map((o) => ({ ...o, title: '', artist: '' })) : r.options,
             startAt: r.startAt,
             endsAt: r.endsAt,
             myPick: r.picks[me.n]?.i ?? null,
+            mates:
+              MODES[s.settings.mode].rule === 'coop' ? Object.fromEntries(Object.entries(r.picks).map(([n, p]) => [n, p.i])) : null,
             ...(s.phase === 'reveal' && {
-              answer: { correct: r.correct, song: song(r.track), picks: r.picks, until: s.deadline, saboteur: s.saboteur, curse: s.curse },
+              answer: { correct: r.correct, song: song(r.track), second: r.second ? song(r.second) : null, gains: r.gains ?? {}, picks: r.picks, until: s.deadline, saboteur: s.saboteur, curse: s.curse },
             }),
           }
         : null,
-      next: next?.preview ? { preview: next.preview } : null,
+      next: next?.preview ? { preview: next.preview, preview2: next.preview2 ?? null } : null,
       history:
         s.phase === 'end'
-          ? s.rounds.map((r) => ({ song: song(r.track), correct: r.correct, options: r.options, picks: r.picks }))
+          ? s.rounds.map((r) => ({ song: song(r.track), second: r.second ? song(r.second) : null, correct: r.correct, options: r.options, picks: r.picks }))
           : null,
     }
   }

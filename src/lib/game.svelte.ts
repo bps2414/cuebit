@@ -1,7 +1,7 @@
 import type { Twist } from '../../shared/modes.ts'
 import type { ClientMsg, ServerMsg, Snapshot } from '../../shared/types.ts'
 import * as audio from './audio.ts'
-import { playerId } from './store.ts'
+import { addHeard, loadHeard, playerId } from './store.ts'
 
 /** Mirrors a room: the server owns the rules, this keeps the snapshot, the clock and the music in step. */
 export class Game {
@@ -90,6 +90,8 @@ export class Game {
       this.retries = 0
       this.bestTrip = Infinity
       this.readied = ''
+      // The draw skips what anyone in the room heard lately, not only whoever created it.
+      this.send({ t: 'heard', vids: loadHeard() })
       for (let i = 0; i < 5; i++) setTimeout(() => this.send({ t: 'ping', c: performance.now() }), i * 180)
     }
     ws.onmessage = (e) => {
@@ -156,7 +158,11 @@ export class Game {
       if (s.round?.answer?.picks[s.me]?.i === s.round?.answer?.correct) audio.sounds.right()
       else audio.sounds.wrong()
     }
-    if (s.next && this.hears(s)) void audio.preload(s.next.preview)
+    if (s.phase === 'reveal' && before?.phase !== 'reveal' && s.round?.answer) {
+      const { song, second } = s.round.answer
+      addHeard([song.vid, ...(second ? [second.vid] : [])])
+    }
+    if (s.next && this.hears(s)) for (const url of [s.next.preview, s.next.preview2]) if (url) void audio.preload(url)
     this.syncMusic()
   }
 
@@ -173,13 +179,14 @@ export class Game {
       return
     }
     const key = `${r.i}:${r.preview}`
+    const urls = [r.preview, ...(r.preview2 ? [r.preview2] : [])]
     if (s.phase === 'load') {
       if (this.playing) audio.stop(0.5)
       this.playing = ''
       if (this.readied === key) return
       this.readied = key
       const ready = () => this.send({ t: 'ready', i: r.i })
-      if (this.hears(s)) void audio.preload(r.preview).then((b) => b ?? audio.preload(r.preview)).then(ready)
+      if (this.hears(s)) void Promise.all(urls.map((u) => audio.preload(u).then((b) => b ?? audio.preload(u)))).then(ready)
       else ready()
       return
     }
@@ -194,17 +201,17 @@ export class Game {
     if (this.playing === want) return
     this.playing = want
     const span = (r.endsAt - r.startAt) / 1000
-    if (want === key) void this.listen(want, r.preview, r.twist, () => (Date.now() + this.offset - r.startAt) / 1000, span)
+    if (want === key) void this.listen(want, urls, r.twist, r.offset, () => (Date.now() + this.offset - r.startAt) / 1000, span)
     else {
       const from = Date.now()
-      void this.listen(want, r.preview, null, () => (Date.now() - from) / 1000, span)
+      void this.listen(want, urls, null, r.offset, () => (Date.now() - from) / 1000, span)
     }
   }
 
-  private async listen(key: string, url: string, twist: Twist | null, elapsed: () => number, span: number, tries = 0) {
-    if ((await audio.play(url, twist, elapsed, span)) || this.playing !== key || this.dead) return
+  private async listen(key: string, urls: string[], twist: Twist | null, start: number, elapsed: () => number, span: number, tries = 0) {
+    if ((await audio.play(urls, twist, start, elapsed, span)) || this.playing !== key || this.dead) return
     this.say(tries < 4 ? 'O trecho não carregou. Tentando de novo…' : 'Esse trecho não carregou no seu aparelho.')
-    if (tries < 4) setTimeout(() => this.playing === key && !this.dead && void this.listen(key, url, twist, elapsed, span, tries + 1), 900)
+    if (tries < 4) setTimeout(() => this.playing === key && !this.dead && void this.listen(key, urls, twist, start, elapsed, span, tries + 1), 900)
   }
 
   private loop = () => {

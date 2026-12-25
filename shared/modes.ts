@@ -1,5 +1,7 @@
-export type Ask = 'song' | 'artist' | 'type'
-export type Rule = 'race' | 'first' | 'lives' | 'duel' | 'sabotage' | 'bet'
+import { shuffle } from './random.ts'
+
+export type Ask = 'song' | 'artist' | 'type' | 'cover' | 'pair'
+export type Rule = 'race' | 'first' | 'lives' | 'duel' | 'sabotage' | 'bet' | 'bank' | 'coop' | 'steal'
 
 /** How a round sounds and how it is answered. */
 export interface Twist {
@@ -10,61 +12,123 @@ export interface Twist {
   clip: number
   /** 'open' starts muffled and clears up along the round, 'stay' never clears. */
   muffle: 'none' | 'open' | 'stay'
+  /** No covers and no artist names to lean on. */
+  bare: boolean
 }
 export interface Mode {
   name: string
   text: string
+  group: (typeof GROUPS)[number]
   rule: Rule
   solo: boolean
+  /** Always played on the hard level. */
+  hard?: boolean
+  /** Speed never counts here, whatever the settings say. */
+  calm?: boolean
   twist: Partial<Twist>
 }
 
+export const GROUPS = ['Sem pressa', 'Um contra o outro', 'Teste de ouvido'] as const
+
 export const MODES = {
-  classico: { name: 'Clássico', text: 'Quatro opções. Quanto antes, mais pontos.', rule: 'race', solo: true, twist: {} },
-  foco: {
-    name: 'Fora de foco',
-    text: 'O som começa abafado e a capa borrada. Os dois vão ficando nítidos juntos.',
+  banco: {
+    name: 'Guarda ou arrisca',
+    text: 'Cada acerto dobra o que está em risco. Guarde antes de errar, ou perde tudo que não guardou.',
+    group: 'Sem pressa',
+    rule: 'bank',
+    solo: true,
+    calm: true,
+    twist: {},
+  },
+  juntos: {
+    name: 'Juntos',
+    text: 'Vocês contra a playlist. Dá pra ver o palpite do outro, e se ninguém acertar o time perde uma vida.',
+    group: 'Sem pressa',
+    rule: 'coop',
+    solo: false,
+    calm: true,
+    twist: {},
+  },
+  mashup: {
+    name: 'Duas de uma vez',
+    text: 'Duas músicas tocam juntas. Marque quais são. Acertar só uma vale um pouco.',
+    group: 'Sem pressa',
     rule: 'race',
     solo: true,
-    twist: { muffle: 'open' },
+    calm: true,
+    twist: { ask: 'pair' },
+  },
+  capas: { name: 'Qual é a capa?', text: 'Sem nomes, só quatro capas. Bom pra quem conhece a música de vista.', group: 'Sem pressa', rule: 'race', solo: true, calm: true, twist: { ask: 'cover' } },
+  aposta: {
+    name: 'Tudo ou nada',
+    text: 'Dobre ou triplique antes de responder. Se errar, perde pontos.',
+    group: 'Sem pressa',
+    rule: 'bet',
+    solo: true,
+    calm: true,
+    twist: {},
   },
   duelo: {
     name: 'Duelo de gostos',
     text: 'Cada um traz a sua playlist. Acertar música dos outros vale o dobro.',
+    group: 'Um contra o outro',
     rule: 'duel',
     solo: false,
     twist: {},
   },
+  assalto: { name: 'Assalto', text: 'Quem acerta rouba até 300 pontos de quem errou.', group: 'Um contra o outro', rule: 'steal', solo: false, calm: true, twist: {} },
   sabotagem: {
     name: 'Sabotagem',
-    text: 'Quem acerta mais rápido escolhe como os outros vão ouvir a próxima. Melhor com fone.',
+    text: 'Entre quem acertou, o que está mais atrás escolhe como os outros vão ouvir a próxima. Melhor com fone.',
+    group: 'Um contra o outro',
     rule: 'sabotage',
     solo: false,
     twist: {},
   },
-  aposta: {
-    name: 'Tudo ou nada',
-    text: 'Dobre ou triplique antes de responder. Se errar, perde pontos.',
-    rule: 'bet',
+  sobrevivencia: { name: 'Sobrevivência', text: 'Três vidas. Errou ou travou, perde uma.', group: 'Um contra o outro', rule: 'lives', solo: true, twist: {} },
+  primeiro: { name: 'Primeiro leva', text: 'Só pontua quem acertar primeiro. Errou, ficou de fora da rodada.', group: 'Um contra o outro', rule: 'first', solo: false, twist: {} },
+  classico: { name: 'Clássico', text: 'Ouça e escolha entre quatro opções.', group: 'Teste de ouvido', rule: 'race', solo: true, twist: {} },
+  foco: {
+    name: 'Fora de foco',
+    text: 'O som começa abafado e a capa borrada. Os dois vão ficando nítidos juntos.',
+    group: 'Teste de ouvido',
+    rule: 'race',
     solo: true,
+    twist: { muffle: 'open' },
+  },
+  tiktok: { name: 'Versão TikTok', text: 'A música vem acelerada ou lentinha.', group: 'Teste de ouvido', rule: 'race', solo: true, twist: { rate: 1.3 } },
+  relampago: { name: 'Relâmpago', text: 'Toca só 2 segundos. Pegou, pegou.', group: 'Teste de ouvido', rule: 'race', solo: true, twist: { clip: 2 } },
+  contrario: { name: 'Ao contrário', text: 'A música toca de trás pra frente.', group: 'Teste de ouvido', rule: 'race', solo: true, twist: { reverse: true } },
+  artista: { name: 'Quem canta?', text: 'Esqueça o nome. Diga de quem é a voz.', group: 'Teste de ouvido', rule: 'race', solo: true, twist: { ask: 'artist' } },
+  digitar: { name: 'Sem opções', text: 'Nada de múltipla escolha: escreva o nome da música.', group: 'Teste de ouvido', rule: 'race', solo: true, twist: { ask: 'type' } },
+  pesadelo: {
+    name: 'Pesadelo',
+    text: 'Difícil de propósito: som distorcido, poucos segundos, seis opções e nenhuma capa pra ajudar.',
+    group: 'Teste de ouvido',
+    rule: 'race',
+    solo: true,
+    hard: true,
     twist: {},
   },
-  primeiro: { name: 'Primeiro leva', text: 'Só pontua quem acertar primeiro. Errou, ficou de fora da rodada.', rule: 'first', solo: false, twist: {} },
-  sobrevivencia: { name: 'Sobrevivência', text: 'Três vidas. Errou ou travou, perde uma.', rule: 'lives', solo: true, twist: {} },
-  tiktok: { name: 'Versão TikTok', text: 'A música vem acelerada ou lentinha.', rule: 'race', solo: true, twist: { rate: 1.3 } },
-  relampago: { name: 'Relâmpago', text: 'Toca só 2 segundos. Pegou, pegou.', rule: 'race', solo: true, twist: { clip: 2 } },
-  contrario: { name: 'Ao contrário', text: 'A música toca de trás pra frente.', rule: 'race', solo: true, twist: { reverse: true } },
-  artista: { name: 'Quem canta?', text: 'Esqueça o nome. Diga de quem é a voz.', rule: 'race', solo: true, twist: { ask: 'artist' } },
-  digitar: { name: 'Sem opções', text: 'Nada de múltipla escolha: escreva o nome da música.', rule: 'race', solo: true, twist: { ask: 'type' } },
-  caos: { name: 'Caos', text: 'Cada rodada sorteia uma regra diferente.', rule: 'race', solo: true, twist: {} },
+  caos: { name: 'Caos', text: 'Cada rodada sorteia uma regra diferente.', group: 'Teste de ouvido', rule: 'race', solo: true, twist: {} },
 } satisfies Record<string, Mode>
 
 export type ModeId = keyof typeof MODES
 export const MODE_IDS = Object.keys(MODES) as ModeId[]
 export const LIVES = 3
 
-const PLAIN: Twist = { ask: 'song', rate: 1, reverse: false, clip: 0, muffle: 'none' }
-const CHAOS: Partial<Twist>[] = [{}, { rate: 1.3 }, { rate: 0.78 }, { reverse: true }, { clip: 2 }, { muffle: 'open' }, { ask: 'artist' }, { ask: 'type' }]
+const PLAIN: Twist = { ask: 'song', rate: 1, reverse: false, clip: 0, muffle: 'none', bare: false }
+const CHAOS: Partial<Twist>[] = [{}, { rate: 1.3 }, { rate: 0.78 }, { reverse: true }, { clip: 2 }, { muffle: 'open' }, { ask: 'artist' }, { ask: 'cover' }, { ask: 'type' }]
+const NIGHTMARE: Partial<Twist>[] = [
+  { rate: 1.5, clip: 4 },
+  { rate: 0.62, clip: 4 },
+  { reverse: true, clip: 5 },
+  { reverse: true, rate: 1.3, clip: 6 },
+  { muffle: 'stay', clip: 5 },
+  { muffle: 'stay', rate: 1.35, clip: 6 },
+  { clip: 1 },
+]
+const TIKTOK: Partial<Twist>[] = [{ rate: 1.3 }, { rate: 1.3 }, { rate: 0.78 }]
 
 export const CURSES = {
   contrario: { name: 'De trás pra frente', twist: { reverse: true } },
@@ -76,24 +140,33 @@ export const CURSES = {
 export type CurseId = keyof typeof CURSES
 export const CURSE_IDS = Object.keys(CURSES) as CurseId[]
 
-export function twistFor(mode: ModeId, manyArtists: boolean): Twist {
-  if (mode === 'caos') {
-    const deck = manyArtists ? CHAOS : CHAOS.filter((t) => t.ask !== 'artist')
-    return { ...PLAIN, ...deck[Math.floor(Math.random() * deck.length)] }
-  }
-  if (mode === 'tiktok') return { ...PLAIN, rate: Math.random() < 0.6 ? 1.3 : 0.78 }
-  return { ...PLAIN, ...MODES[mode].twist }
+/** One twist per round. Mixed modes go through a shuffled deck, so everything shows up before anything repeats. */
+export function twistsFor(mode: ModeId, count: number, hard: boolean, fits: (ask: Ask) => boolean): Twist[] {
+  const deck = mode === 'caos' ? CHAOS.filter((t) => fits(t.ask ?? 'song')) : mode === 'tiktok' ? TIKTOK : mode === 'pesadelo' ? NIGHTMARE : [MODES[mode].twist as Partial<Twist>]
+  const out: Twist[] = []
+  while (out.length < count) out.push(...shuffle(deck).map((t) => ({ ...PLAIN, ...t })))
+  // Where the cover coming into focus is the whole point, it stays.
+  if (hard) for (const t of out) Object.assign(t, { bare: t.muffle !== 'open', clip: t.clip || (t.muffle === 'open' ? 0 : 5) })
+  return out.slice(0, count)
 }
 
 /** Short label for what is odd about the round, shown while it plays. */
 export function twistLabel(t: Twist): string {
   if (t.ask === 'type') return 'Escreva o nome da música'
   if (t.ask === 'artist') return 'Quem canta?'
-  if (t.reverse) return 'De trás pra frente'
-  if (t.rate > 1) return 'Acelerada'
-  if (t.rate < 1) return 'Lentinha'
+  if (t.ask === 'cover') return 'Qual é a capa?'
+  if (t.ask === 'pair') return 'Quais são as duas?'
   if (t.muffle === 'open') return 'Vai ficando nítida'
-  if (t.muffle === 'stay') return 'Debaixo d’água'
-  if (t.clip) return `Só ${t.clip} segundos`
+  const odd = [
+    t.reverse && 'de trás pra frente',
+    t.rate > 1 && 'acelerada',
+    t.rate < 1 && 'lentinha',
+    t.muffle === 'stay' && 'debaixo d’água',
+    t.clip && `só ${t.clip} ${t.clip === 1 ? 'segundo' : 'segundos'}`,
+  ].filter((s) => typeof s === 'string')
+  if (odd.length) {
+    const text = odd.join(', ')
+    return text[0]!.toUpperCase() + text.slice(1)
+  }
   return 'Qual é a música?'
 }

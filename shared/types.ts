@@ -27,9 +27,21 @@ export interface Settings {
   rounds: number
   seconds: number
   sound: 'all' | 'host'
+  /** How much answering early is worth. */
+  speed: 'off' | 'light' | 'full'
+  /** Hints per player and game. */
+  hints: number
+  /** Seconds between songs. */
+  pause: number
+  /** Hard hides covers and artists, offers six options and plays only a few seconds. */
+  level: 'normal' | 'hard'
 }
-export const ROUND_CHOICES = [5, 10, 20]
-export const SECOND_CHOICES = [10, 15, 20]
+export const ROUND_CHOICES = [5, 10, 15, 20, 30, 50]
+export const SECOND_CHOICES = [5, 10, 15, 20, 30, 45]
+export const SPEED_CHOICES = ['off', 'light', 'full'] as const
+export const HINT_CHOICES = [0, 3, 5, 10]
+export const PAUSE_CHOICES = [4, 7, 12]
+export const DEFAULT_SETTINGS: Settings = { mode: 'classico', rounds: 10, seconds: 15, sound: 'all', speed: 'light', hints: 3, pause: 7, level: 'normal' }
 
 export interface PublicPlayer {
   n: number
@@ -43,6 +55,8 @@ export interface PublicPlayer {
   lives: number
   /** Round in which the player was knocked out, null while in, -1 when they arrived too late to play. */
   outAt: number | null
+  /** Points at risk in the bank mode. */
+  pot: number
 }
 export interface PublicList {
   id: string
@@ -65,6 +79,7 @@ export interface Option {
   cover?: string
 }
 export interface Pick {
+  /** Chosen option; for a pair, both of them as low * 8 + high. */
   i: number
   ms: number
   pts: number
@@ -72,6 +87,10 @@ export interface Pick {
 export interface PublicRound {
   i: number
   preview: string
+  /** The other song when two play at once. */
+  preview2: string | null
+  /** Where in the clip the music starts, in seconds. */
+  offset: number
   /** The song's cover: always there on the reveal, before it only in rounds where it is the clue. */
   cover: string | null
   twist: Twist
@@ -85,11 +104,14 @@ export interface PublicRound {
   /** Sabotage: who cursed this round and how. */
   curse: { by: number; id: CurseId } | null
   myPick: number | null
+  /** Everybody's picks so far, only when playing as a team. */
+  mates: Record<number, number> | null
   /** Only from the reveal on. */
-  answer?: { correct: number; song: Song; picks: Record<number, Pick>; until: number; saboteur: number | null; curse: CurseId | null }
+  answer?: { correct: number; song: Song; second: Song | null; /** What the round did to each score. */ gains: Record<number, number>; picks: Record<number, Pick>; until: number; saboteur: number | null; curse: CurseId | null }
 }
 export interface HistoryItem {
   song: Song
+  second: Song | null
   correct: number
   options: Option[]
   picks: Record<number, Pick>
@@ -107,7 +129,7 @@ export interface Snapshot {
   lists: PublicList[]
   total: number
   round: PublicRound | null
-  next: { preview: string } | null
+  next: { preview: string; preview2: string | null } | null
   history: HistoryItem[] | null
 }
 
@@ -118,6 +140,8 @@ export type ClientMsg =
   | { t: 'curse'; i: number; id: CurseId }
   | { t: 'guess'; i: number; text: string }
   | { t: 'hint'; i: number }
+  | { t: 'bank'; i: number }
+  | { t: 'heard'; vids: string[] }
   | { t: 'lobby' }
   | { t: 'agree'; on: boolean }
   | { t: 'next'; i: number }
@@ -128,7 +152,8 @@ export type ClientMsg =
 
 export type ServerMsg = { t: 'state'; s: Snapshot } | { t: 'pong'; c: number; s: number } | { t: 'wrong'; i: number } | { t: 'error'; msg: string }
 
-export const HINTS = 3
+export const pairCode = (a: number, b: number) => Math.min(a, b) * 8 + Math.max(a, b)
+export const pairOf = (code: number) => [Math.floor(code / 8), code % 8]
 
 const SPOTIFY_ID = /^spotify-(playlist|album)-(\w+)$/
 export function listLink(id: string) {

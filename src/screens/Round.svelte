@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte'
-  import { CURSE_IDS, CURSES, LIVES, MODES, twistLabel } from '../../shared/modes.ts'
-  import { coverUrl, type Snapshot } from '../../shared/types.ts'
+  import { CURSE_IDS, CURSES, LIVES, MODES, twistLabel, type Mode } from '../../shared/modes.ts'
+  import { coverUrl, pairCode, pairOf, type Snapshot } from '../../shared/types.ts'
   import { level, unlock } from '../lib/audio.ts'
   import FitTitle from '../lib/FitTitle.svelte'
   import type { Game } from '../lib/game.svelte.ts'
@@ -11,7 +11,7 @@
   let { game, snap, go }: { game: Game; snap: Snapshot; go: (to: string) => void } = $props()
 
   const r = $derived(snap.round!)
-  const mode = $derived(MODES[snap.settings.mode])
+  const mode: Mode = $derived(MODES[snap.settings.mode])
   const me = $derived(snap.players.find((p) => p.n === snap.me)!)
   const answer = $derived(r.answer)
   const span = $derived(r.endsAt - r.startAt)
@@ -23,7 +23,11 @@
   )
   const hears = $derived(game.hears(snap))
   const alive = $derived(snap.players.filter((p) => p.outAt === null).length)
-  const last = $derived(r.i + 1 >= snap.total || (mode.rule === 'lives' && alive <= (snap.solo ? 0 : 1)))
+  const last = $derived(r.i + 1 >= snap.total || (mode.rule === 'lives' && alive <= (snap.solo ? 0 : 1)) || (mode.rule === 'coop' && me.lives <= 0))
+  const hearts = $derived(mode.rule === 'lives' || mode.rule === 'coop')
+  const two = $derived(r.twist.ask === 'pair')
+  const gain = $derived(answer?.gains[snap.me] ?? 0)
+  const show = (n: number) => n.toLocaleString('pt-BR')
   const out = $derived(me.outAt !== null && !(snap.phase === 'reveal' && me.outAt === r.i))
   const locked = $derived(r.myPick !== null)
   const mine = $derived(answer?.picks[snap.me])
@@ -40,8 +44,12 @@
   const verdict = $derived.by(() => {
     if (!answer) return ''
     if (out) return ''
-    if (hit) return `+${mine!.pts}`
+    if (mode.rule === 'bank' && !hit && gain < 0) return `Perdeu ${show(-gain)} que estavam em risco`
+    if (mode.rule === 'coop') return gain ? `+${show(gain)} pro time` : 'Ninguém acertou, uma vida a menos'
+    if (hit) return mode.rule === 'bank' ? (me.pot ? `${show(me.pot)} em risco` : 'Guardado') : `+${show(gain)}`
+    if (two && mine?.pts) return `Pegou uma das duas, +${show(gain)}`
     if (!mine) return mode.rule === 'first' ? 'Ninguém levou essa' : 'O tempo acabou'
+    if (two) return `Você foi de ${pairOf(mine.i).map((i) => r.options[i]?.title).join(' e ')}`
     if (r.options.length) return `Você foi de ${r.options[mine.i]?.title}`
     return 'Não foi dessa vez'
   })
@@ -51,6 +59,9 @@
   const board = $derived(snap.players.filter((p) => p.on || p.score || p.hits).sort((a, b) => b.score - a.score))
 
   let bet = $state(1)
+  /** Cards marked so far when the round asks for two. */
+  let marked = $state.raw<number[]>([])
+  const picked = $derived(r.myPick === null ? marked : two ? pairOf(r.myPick) : [r.myPick])
   let text = $state('')
   let shake = $state(false)
   let field = $state<HTMLInputElement>()
@@ -62,6 +73,7 @@
     void roundIndex
     bet = 1
     text = ''
+    marked = []
   })
   $effect(() => {
     if (started && r.twist.ask === 'type' && snap.phase === 'play') field?.focus()
@@ -77,12 +89,17 @@
 
   function pick(i: number) {
     if (snap.phase !== 'play' || !started || locked || out || i >= r.options.length || r.cut.includes(i)) return
+    if (two) {
+      marked = marked.includes(i) ? marked.filter((m) => m !== i) : [...marked, i]
+      if (marked.length === 2) game.send({ t: 'answer', i: r.i, pick: pairCode(marked[0]!, marked[1]!) })
+      return
+    }
     game.send({ t: 'answer', i: r.i, pick: i, bet })
   }
   function keys(e: KeyboardEvent) {
     if (e.target === field || e.metaKey || e.ctrlKey || e.altKey) return
     const n = Number(e.key)
-    if (n >= 1 && n <= 4) pick(n - 1)
+    if (n >= 1 && n <= r.options.length) pick(n - 1)
   }
 
   // The cover comes into focus as time runs, and breathes with the low end of the song.
@@ -112,7 +129,9 @@
         {#if r.options[0]?.cover}
           <!-- All four covers melted together: colour for the screen, no clue about which one it is. -->
           <div class="mix">{#each r.options as o}<img src={coverUrl(o.cover!, 120)} alt="" />{/each}</div>
-        {:else if r.cover}<img class="hint" src={coverUrl(r.cover, 120)} alt="" />{/if}
+        {:else if !r.cover}
+          <div class="mix">{#each snap.lists.flatMap((l) => l.covers).slice(0, 4) as c}<img src={coverUrl(c, 120)} alt="" />{/each}</div>
+        {:else}<img class="hint" src={coverUrl(r.cover, 120)} alt="" />{/if}
         {#if answer && r.cover}<img class="sharp" src={coverUrl(r.cover, 1000)} alt="" />{/if}
       </div>
     {/key}
@@ -123,7 +142,7 @@
     <p class="num">
       {#if mode.rule === 'lives'}Música {r.i + 1}{:else}{r.i + 1} de {snap.total}{/if}
     </p>
-    {#if mode.rule === 'lives' && me.outAt !== -1}
+    {#if hearts && me.outAt !== -1}
       <span class="lives" role="img" aria-label="{me.lives} de {LIVES} vidas">
         {#each { length: LIVES } as _, i}<span class={{ gone: i >= me.lives }}><Icon name="heart" size={20} fill={i < me.lives} /></span>{/each}
       </span>
@@ -144,6 +163,9 @@
         {#if r.twist.ask === 'artist'}
           <FitTitle text={answer.song.artist} />
           <p class="artist">{answer.song.title}</p>
+        {:else if answer.second}
+          <FitTitle text={`${answer.song.title} + ${answer.second.title}`} />
+          <p class="artist">{answer.song.artist} e {answer.second.artist}</p>
         {:else}
           <FitTitle text={answer.song.title} />
           <p class="artist">{answer.song.artist}</p>
@@ -151,18 +173,24 @@
         {#if source}<p class="source">{source}</p>{/if}
       </div>
       <div class="verdict">
-        <p class={['num', { hit }]}>
+        <p class={['num', { hit: hit || (mode.rule === 'coop' && gain > 0) }]}>
           {#if first && Number(first) !== snap.me}{nameOf(Number(first))} levou essa{:else}{verdict}{/if}
-          {#if !hit && mine && mine.pts < 0}<span class="loss">{mine.pts}</span>{/if}
+          {#if !hit && gain < 0 && mode.rule !== 'bank'}<span class="loss">{gain}</span>{/if}
         </p>
-        {#if (snap.solo || snap.host === snap.me) && answer.saboteur === null}
-          <button class="btn main" onclick={() => game.send({ t: 'next', i: r.i })}>{last ? 'Ver resultado' : 'Próxima'}<Icon name="next" size={20} /></button>
+        {#if mode.rule === 'bank' && me.pot > 0}
+          <button class="btn main" onclick={() => game.send({ t: 'bank', i: r.i })}>Guardar {show(me.pot)}</button>
+        {/if}
+        {#if snap.solo || (snap.host === snap.me && answer.saboteur === null && mode.rule !== 'bank')}
+          <button class={['btn', { main: !me.pot }]} onclick={() => game.send({ t: 'next', i: r.i })}>{last ? 'Ver resultado' : me.pot ? 'Arriscar' : 'Próxima'}<Icon name="next" size={20} /></button>
         {/if}
       </div>
 
+      {#if mode.rule === 'bank' && me.pot > 0}
+        <p class="source num">{last ? 'Acabou: o que está em risco vai pro seu placar.' : `Se acertar a próxima vira ${show(Math.min(6400, me.pot * 2))}. Se errar, some.`}</p>
+      {/if}
       {#if answer.saboteur === snap.me}
         <div class="curses">
-          <p>Você foi mais rápido. Como os outros vão ouvir a próxima?</p>
+          <p>A sabotagem é sua. Como os outros vão ouvir a próxima?</p>
           <div>
             {#each CURSE_IDS as id (id)}
               <button class={['btn', { main: answer.curse === id }]} aria-pressed={answer.curse === id} onclick={() => game.send({ t: 'curse', i: r.i, id })}>{CURSES[id].name}</button>
@@ -177,12 +205,14 @@
         <ol class="board">
           {#each board as p (p.n)}
             {const got = $derived(answer.picks[p.n])}
+            {const delta = $derived(answer.gains[p.n] ?? 0)}
             <li class={{ me: p.n === snap.me, off: !p.on || p.outAt !== null }}>
               <span class={['tick', { ok: got?.i === answer.correct }]}><Icon name={got?.i === answer.correct ? 'check' : 'x'} size={18} /></span>
               <span class="name">{p.name}</span>
               {#if mode.rule === 'lives'}
                 <span class="num">{p.outAt === -1 ? 'só olhando' : p.outAt !== null ? 'fora' : `${p.lives} ${p.lives === 1 ? 'vida' : 'vidas'}`}</span>
-              {:else if got?.pts}<span class="num delta">{got.pts > 0 ? '+' : ''}{got.pts}</span>{/if}
+              {:else if mode.rule === 'bank' && p.pot}<span class="num delta">{show(p.pot)} em risco</span>
+              {:else if delta && mode.rule !== 'bank'}<span class={['num delta', { minus: delta < 0 }]}>{delta > 0 ? '+' : ''}{show(delta)}</span>{/if}
               <strong class="num">{p.score.toLocaleString('pt-BR')}</strong>
             </li>
           {/each}
@@ -231,12 +261,20 @@
             {/each}
           </div>
         {/if}
-        <div class={['options', { waiting: !started }]}>
+        <div class={['options', { waiting: !started, covers: r.twist.ask === 'cover', many: r.options.length > 4 }]}>
           {#each r.options as o, i (i)}
-            <button class={['option', { chosen: r.myPick === i, cut: r.cut.includes(i) }]} disabled={!started || locked || out || r.cut.includes(i)} onclick={() => pick(i)}>
-              {#if o.cover}<img src={coverUrl(o.cover, 120)} alt="" width="52" height="52" />{/if}
-              <kbd>{i + 1}</kbd>
-              <span><b>{o.title}</b>{#if o.artist}<small>{o.artist}</small>{/if}</span>
+            <button class={['option', { chosen: picked.includes(i), cut: r.cut.includes(i) }]} disabled={!started || locked || out || r.cut.includes(i)} aria-pressed={picked.includes(i)} aria-label={r.twist.ask === 'cover' ? `Capa ${i + 1}` : undefined} onclick={() => pick(i)}>
+              {#if r.twist.ask === 'cover'}
+                <img src={coverUrl(o.cover!, 264)} alt="" width="264" height="264" />
+              {:else}
+                {#if o.cover}<img src={coverUrl(o.cover, 120)} alt="" width="52" height="52" />{/if}
+                <kbd>{i + 1}</kbd>
+                <span><b>{o.title}</b>{#if o.artist}<small>{o.artist}</small>{/if}</span>
+              {/if}
+              {#if r.mates}
+                {const mates = $derived(snap.players.filter((p) => p.n !== snap.me && r.mates![p.n] === i))}
+                {#if mates.length}<em>{mates.map((p) => p.name).join(', ')}</em>{/if}
+              {/if}
             </button>
           {/each}
         </div>
@@ -244,8 +282,8 @@
       {#if r.clue}<p class="clue">{r.clue}</p>
       {:else if !out && !locked && started && !r.cut.length && snap.hints > 0}
         <button class="help" onclick={() => game.send({ t: 'hint', i: r.i })}>
-          <b>{r.twist.ask === 'type' ? 'Dica: artista e iniciais' : 'Dica: tirar duas erradas'}</b>
-          <span class="num">vale metade, {snap.hints === 1 ? 'resta 1' : `restam ${snap.hints}`}</span>
+          <b>{r.twist.ask === 'type' ? 'Dica: artista e iniciais' : r.options.length > 4 ? 'Dica: tirar três erradas' : two ? 'Dica: tirar uma errada' : 'Dica: tirar duas erradas'}</b>
+          <span class="num">{mode.rule === 'bank' ? 'o risco não dobra' : 'vale metade'}, {snap.hints === 1 ? 'resta 1' : `restam ${snap.hints}`}</span>
         </button>
       {/if}
       {#if !snap.solo}
@@ -471,6 +509,62 @@
     flex: none;
     margin-left: -8px;
     border-radius: 10px;
+  }
+  .option em {
+    flex: none;
+    max-width: 40%;
+    padding: 4px 11px;
+    border-radius: 14px;
+    background: #fff;
+    color: var(--ink);
+    font-size: 0.875rem;
+    font-style: normal;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+  }
+  .option.chosen em {
+    background: var(--ink);
+    color: #fff;
+  }
+  .many {
+    gap: 7px;
+  }
+  .many .option {
+    min-height: 50px;
+    padding-block: 6px;
+  }
+  .covers {
+    grid-template-columns: 1fr 1fr;
+    max-width: min(100%, 52svh);
+    margin-inline: auto;
+  }
+  .covers.many {
+    grid-template-columns: repeat(3, 1fr);
+    max-width: 100%;
+  }
+  .covers .option {
+    position: relative;
+    display: block;
+    padding: 0;
+    background: none;
+  }
+  .covers .option img {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1;
+    margin: 0;
+    border-radius: 16px;
+    object-fit: cover;
+  }
+  .covers .chosen {
+    outline: 4px solid #fff;
+    outline-offset: 2px;
+  }
+  .covers em {
+    position: absolute;
+    right: 8px;
+    bottom: 8px;
+    max-width: 80%;
   }
   .option.cut {
     opacity: 0.22;
@@ -724,6 +818,9 @@
     gap: 6px;
     font-weight: 600;
     text-shadow: 0 1px 10px rgb(16 14 20 / 0.8);
+  }
+  .minus {
+    color: var(--wrong);
   }
   .unmute {
     position: fixed;

@@ -31,9 +31,9 @@
     background: rgb(0 0 0 / 0.3);
   }
   button {
-    min-width: 52px;
-    height: 40px;
-    padding: 0 14px;
+    min-width: 46px;
+    height: 42px;
+    padding: 0 12px;
     border-radius: 20px;
     text-align: center;
     font-weight: 650;

@@ -1,32 +1,60 @@
 <script lang="ts">
-  import { MODE_IDS, MODES, type ModeId } from '../../shared/modes.ts'
+  import { GROUPS, MODE_IDS, MODES, type ModeId } from '../../shared/modes.ts'
   import Icon from './Icon.svelte'
   let { value, onpick }: { value: ModeId; onpick: (m: ModeId) => void } = $props()
+
+  function surprise() {
+    const others = MODE_IDS.filter((id) => id !== value)
+    onpick(others[Math.floor(Math.random() * others.length)]!)
+  }
 </script>
 
 <section>
-  <h2>Modo de jogo</h2>
-  <div class="names" role="group" aria-label="Modo de jogo">
-    {#each MODE_IDS as id (id)}
-      <button type="button" aria-pressed={id === value} onclick={() => onpick(id)}>
-        <span class={id}>{MODES[id].name}</span>
-      </button>
-    {/each}
+  <div class="top">
+    <h2>Modo de jogo</h2>
+    <button type="button" class="draw" onclick={surprise}>Sortear</button>
   </div>
   <p class="about" aria-live="polite">
-    {MODES[value].text}
+    <b>{MODES[value].name}.</b> {MODES[value].text}
     {#if !MODES[value].solo}<span><Icon name="people" size={18} /> Só em sala</span>{/if}
   </p>
+  {#each GROUPS as group, g (group)}
+    <h3 id="modes-{g}">{group}</h3>
+    <div class="names" role="group" aria-labelledby="modes-{g}">
+      {#each MODE_IDS.filter((id) => MODES[id].group === group) as id (id)}
+        <button type="button" aria-pressed={id === value} onclick={() => onpick(id)}>
+          <span class={id}>{MODES[id].name}</span>
+        </button>
+      {/each}
+    </div>
+  {/each}
 </section>
 
 <style>
+  .top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+  }
+  .draw {
+    min-height: 44px;
+    padding: 0 4px;
+    font-weight: 650;
+    text-decoration: underline;
+    text-underline-offset: 0.22em;
+  }
+  h3 {
+    margin-top: 18px;
+    color: var(--soft);
+    font-size: 0.9375rem;
+    font-weight: 450;
+  }
   .names {
     display: flex;
     flex-wrap: wrap;
-    gap: 2px 20px;
-    margin: 12px 0 14px;
+    gap: 0 20px;
   }
-  button {
+  .names button {
     min-height: 44px;
     font-size: clamp(1.5rem, 6.4vw, 1.875rem);
     font-weight: 750;
@@ -35,10 +63,10 @@
     color: rgb(255 255 255 / 0.62);
     transition: color 0.2s;
   }
-  button:hover {
+  .names button:hover {
     color: rgb(255 255 255 / 0.85);
   }
-  button[aria-pressed='true'] {
+  .names button[aria-pressed='true'] {
     color: #fff;
     text-decoration: underline;
     text-decoration-thickness: 3px;
@@ -49,6 +77,31 @@
     transition: filter 0.5s var(--ease);
   }
   /* Each name is set the way its mode plays. */
+  .banco {
+    font-stretch: 115%;
+    font-weight: 800;
+  }
+  .juntos {
+    font-weight: 700;
+    letter-spacing: -0.055em;
+  }
+  .mashup {
+    text-shadow: 0.09em 0.07em 0 rgb(255 255 255 / 0.32);
+  }
+  .capas {
+    font-weight: 500;
+  }
+  .pesadelo {
+    font-weight: 900;
+    font-stretch: 62%;
+    letter-spacing: 0.08em;
+    transform: rotate(-3deg) skewX(10deg);
+  }
+  .assalto {
+    font-stretch: 75%;
+    font-weight: 900;
+    transform: skewX(-8deg);
+  }
   .foco {
     filter: blur(1.6px);
   }

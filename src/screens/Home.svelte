@@ -3,9 +3,8 @@
   import { MODES } from '../../shared/modes.ts'
   import {
     coverUrl,
+    DEFAULT_SETTINGS,
     songCount,
-    ROUND_CHOICES,
-    SECOND_CHOICES,
     type ListDetail,
     type ListSummary,
     type RoomInfo,
@@ -18,7 +17,7 @@
   import Icon from '../lib/Icon.svelte'
   import ListTile from '../lib/ListTile.svelte'
   import ModePicker from '../lib/ModePicker.svelte'
-  import Segmented from '../lib/Segmented.svelte'
+  import SettingsPicker from '../lib/SettingsPicker.svelte'
   import * as store from '../lib/store.ts'
 
   let { go }: { go: (to: string, joined?: boolean) => void } = $props()
@@ -27,7 +26,7 @@
   let featured = $state.raw<ListSummary[]>([])
   let featuredState = $state<'loading' | 'ok' | 'failed'>('loading')
   let chosen = $state.raw<string[]>(store.loadChosen())
-  let settings = $state.raw<Settings>({ mode: 'classico', rounds: 10, seconds: 15, sound: 'all', ...store.loadSettings() })
+  let settings = $state.raw<Settings>({ ...DEFAULT_SETTINGS, ...store.loadSettings() })
   let name = $state(store.loadName())
   let busy = $state<'' | 'solo' | 'room' | 'code'>('')
   let error = $state('')
@@ -244,22 +243,7 @@
 
     <ModePicker value={settings.mode} onpick={(mode) => set({ mode })} />
 
-    <section class="options">
-      {#if settings.mode !== 'sobrevivencia'}
-        <Segmented
-          label="Músicas"
-          value={settings.rounds}
-          options={ROUND_CHOICES.map((value) => ({ value, text: String(value) }))}
-          onpick={(rounds) => set({ rounds })}
-        />
-      {/if}
-      <Segmented
-        label="Tempo pra responder"
-        value={settings.seconds}
-        options={SECOND_CHOICES.map((value) => ({ value, text: `${value} s` }))}
-        onpick={(seconds) => set({ seconds })}
-      />
-    </section>
+    <SettingsPicker value={settings} onset={set} />
 
     <section>
       <h2>Te passaram um código?</h2>
@@ -436,12 +420,6 @@
   }
   details li span {
     color: var(--soft);
-  }
-  .options {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 20px 32px;
-    margin-top: -20px;
   }
   .code {
     max-width: 260px;
