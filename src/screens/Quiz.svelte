@@ -21,11 +21,12 @@
   const online = $derived(snap.players.filter((p) => p.on))
   let picked = $state.raw<number[]>([])
   let zoom = $state<HTMLDialogElement>()
-  let enlarged = $state('')
+  let enlarged = $state<number | null>(null)
+  const artwork = $derived(enlarged === null ? image?.svg : r.images?.[enlarged])
   const src = (svg: string) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
 
-  function enlarge(svg: string) {
-    enlarged = svg
+  function enlarge(option: number | null) {
+    enlarged = option
     zoom?.showModal()
   }
   function choose(i: number) {
@@ -95,11 +96,14 @@
     <section class="stage">
       <h1>{r.prompt}</h1>
       {#if image?.svg}
-        <button class="picture" aria-label="Ampliar ilustração" onclick={() => enlarge(image!.svg!)}>
+        <button class="picture" aria-label="Ampliar ilustração" onclick={() => enlarge(null)}>
           <img class="art" src={src(image.svg)} alt={image.text} />
         </button>
       {/if}
       <div class="clues" aria-live="polite">
+        {#if mode === 'emojis'}
+          <p class="symbols" role="img" aria-label={r.clues[1]?.text}>{r.clues[0]?.text}</p>
+        {:else}
         {#each r.clues as clue, i}
           {#if clue.text}
             <p class={{ compact: !!image, previous: r.kind === 'steps' && i < r.clues.length - 1 }}>
@@ -107,6 +111,7 @@
             </p>
           {/if}
         {/each}
+        {/if}
       </div>
       {#if exploring && !r.mine}
         <div class="actions">
@@ -145,7 +150,7 @@
               {/if}
             </button>
             {#if r.images}
-              <button class="zoom" aria-label={'Ampliar opção ' + (i + 1)} onclick={() => enlarge(r.images![i]!)}>Ampliar</button>
+              <button class="zoom" aria-label={'Ampliar opção ' + (i + 1)} onclick={() => enlarge(i)}>Ampliar</button>
             {/if}
           </div>
         {/each}
@@ -180,7 +185,7 @@
 </main>
 
 <dialog bind:this={zoom}>
-  {#if enlarged}<img src={src(enlarged)} alt="Ilustração ampliada" />{/if}
+  {#if artwork}<img src={src(artwork)} alt={enlarged === null ? image?.text ?? 'Cena' : r.options[enlarged]!} />{/if}
   <button class="btn" onclick={() => zoom?.close()}>Fechar</button>
 </dialog>
 
@@ -204,7 +209,17 @@
   header strong { font-size: clamp(1rem, 3vw, 1.35rem) }
   small, .previous, ul { color: var(--soft) }
   .lobby { padding: 12px 4px; text-decoration: underline }
-  .time { font-size: .9375rem; color: var(--accent) }
+  .time {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding: 8px 12px;
+    background: rgb(16 14 20 / .88);
+    border-radius: 12px;
+    font-size: .9375rem;
+    color: var(--accent);
+  }
+  .symbols { font-size: clamp(2.3rem, 10vw, 4.5rem); padding: 16px 0; line-height: 1.4 }
   .time div { flex: 1; height: 5px; border-radius: 8px; background: var(--fill-up) }
   .time i { display: block; height: 100%; border-radius: inherit; background: currentColor; transition: width 1s linear }
   section { display: grid; gap: 12px; justify-items: center; text-align: center }
@@ -254,5 +269,8 @@
   @media (max-width: 540px) {
     .options:not(.visual) { grid-template-columns: 1fr; gap: 7px }
     .option { padding: 9px 12px; min-height: 50px }
+    .art { max-height: min(25svh, 180px) }
+    .visual img { height: min(16svh, 130px) }
+    .time { font-size: .85rem }
   }
 </style>

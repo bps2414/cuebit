@@ -147,6 +147,13 @@ export const QUIZZES = {
   isekai: quiz('Anime', 'Passaporte isekai', 'Investigue o mundo em que você acordou. Use até três perguntas para descobrir o anime.', 'Explorar os mundos'),
   dupla: quiz('Anime', 'Dupla improvável', 'Reúna dois parceiros pela forma como suas habilidades se completam.', 'Decifrar as regras'),
   tempoanime: quiz('Anime', 'Máquina do tempo', 'Coloque três animes na ordem de estreia na TV japonesa.', 'Explorar os mundos'),
+  frames: quiz('Filmes', 'Que filme é esse?', 'Reconheça o filme por uma cena ilustrada que ganha detalhes a cada pista.', 'Olhar de cinema'),
+  cartaz: quiz('Filmes', 'Da cena ao cartaz', 'Compare a cena com quatro cartazes ilustrados sem título e escolha o par.', 'Olhar de cinema'),
+  focoFilme: quiz('Filmes', 'Cartaz em foco', 'Veja uma arte de cartaz ganhar forma e adivinhe o filme.', 'Olhar de cinema'),
+  montagem: quiz('Filmes', 'Montagem', 'Ligue três pistas, da época à história, e descubra o filme.', 'Decifrar pistas'),
+  emojis: quiz('Filmes', 'Cinema em emojis', 'Traduza a sequência de emojis em um título de cinema.', 'Decifrar pistas'),
+  estreia: quiz('Filmes', 'Ordem de estreia', 'Organize os filmes do mais antigo ao mais recente.', 'Por trás das câmeras'),
+  direcao: quiz('Filmes', 'Na cadeira de direção', 'Três filmes, uma pessoa na direção. Quem é?', 'Por trás das câmeras'),
 } satisfies Record<string, Mode & { category: string }>
 
 export const MODES = { ...MUSIC, ...QUIZZES }

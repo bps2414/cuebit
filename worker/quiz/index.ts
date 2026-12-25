@@ -3,9 +3,10 @@ import { cluePoints, solution, type Question, type QuizReview, type QuizView, ty
 import { shuffle } from '../../shared/random.ts'
 import { jogos } from './jogos.ts'
 import { anime } from './anime.ts'
+import { filmes } from './filmes.ts'
 import { series } from './series.ts'
 
-const bank: Record<QuizId, Question[]> = { ...jogos, ...anime, ...series }
+const bank: Record<QuizId, Question[]> = { ...jogos, ...anime, ...filmes, ...series }
 
 export interface QuizRound {
   question: Question
