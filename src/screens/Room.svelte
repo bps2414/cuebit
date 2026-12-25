@@ -123,7 +123,7 @@
             if (game) game.failed = ''
           }}>Tentar de novo</button
         >
-      {:else}<p aria-live="polite">{snap.phase === 'load' ? 'Buscando o trecho…' : 'Sorteando as músicas…'}</p>{/if}
+      {:else}<p aria-live="polite">{snap.settings.mode === 'letras' ? 'Buscando as letras da playlist…' : snap.phase === 'load' ? 'Buscando o trecho…' : 'Sorteando as músicas…'}</p>{/if}
       <button class="btn" onclick={() => go('/')}>Voltar ao início</button>
     </main>
   {/if}

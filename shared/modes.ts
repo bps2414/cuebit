@@ -90,7 +90,7 @@ export const MODES = {
   classico: { name: 'Clássico', text: 'Ouça e escolha a música certa.', group: 'Teste de ouvido', rule: 'race', solo: true, twist: {} },
   letras: {
     name: 'Qual é a letra?',
-    text: 'Leia os versos e escolha a música. O som só entra na resposta.',
+    text: 'O Cuebit busca as letras da playlist. Leia os versos e escolha a música. O som só entra na resposta.',
     group: 'Teste de ouvido',
     rule: 'race',
     solo: true,

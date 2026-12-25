@@ -10,7 +10,6 @@
   import Icon from '../lib/Icon.svelte'
   import ListTile from '../lib/ListTile.svelte'
   import ModePicker from '../lib/ModePicker.svelte'
-  import Lyrics from '../lib/Lyrics.svelte'
   import SettingsPicker from '../lib/SettingsPicker.svelte'
   import { loadLists, saveLists } from '../lib/store.ts'
 
@@ -49,9 +48,7 @@
         ? 'Falta colocar uma playlist.'
         : MODES[snap.settings.mode].rule === 'duel' && missing.length
           ? `No Duelo de gostos cada um coloca a sua. Falta a de ${names(missing)}.`
-          : snap.settings.mode === 'letras' && !snap.lyricCount
-            ? 'Falta adicionar as letras das músicas.'
-            : '',
+          : '',
   )
 
   function toggle(l: ListSummary) {
@@ -146,15 +143,6 @@
   </div>
 {/snippet}
 
-{#snippet modes()}
-  <ModePicker value={snap.settings.mode} onpick={(mode) => game.send({ t: 'settings', settings: { mode } })} />
-  {#if snap.settings.mode === 'letras'}
-    <Lyrics count={snap.lyricCount ?? 0} hard={snap.settings.level === 'hard'}
-      onadd={snap.me === snap.host ? (entries) => game.send({ t: 'lyrics', entries }) : undefined} />
-  {/if}
-  <SettingsPicker value={snap.settings} room onset={(settings) => game.send({ t: 'settings', settings })} />
-{/snippet}
-
 {#if desktop.current}
   <div class="desk">
     <main>
@@ -163,7 +151,8 @@
         <p>Coloque a sua playlist e combinem o modo. Tudo que alguém muda aparece pra todos.</p>
       </div>
       {@render playlists()}
-      {@render modes()}
+      <ModePicker value={snap.settings.mode} onpick={(mode) => game.send({ t: 'settings', settings: { mode } })} />
+      <SettingsPicker value={snap.settings} room onset={(settings) => game.send({ t: 'settings', settings })} />
     </main>
     <aside aria-label="Sala">
       <div class="setup">
@@ -182,7 +171,8 @@
     <main>
       {@render everyone()}
       {@render playlists()}
-      {@render modes()}
+      <ModePicker value={snap.settings.mode} onpick={(mode) => game.send({ t: 'settings', settings: { mode } })} />
+      <SettingsPicker value={snap.settings} room onset={(settings) => game.send({ t: 'settings', settings })} />
     </main>
     {@render dock()}
   </div>

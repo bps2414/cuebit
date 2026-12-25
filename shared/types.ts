@@ -1,5 +1,4 @@
 import type { CurseId, ModeId, Twist } from './modes.ts'
-import type { LyricEntry } from './lyrics.ts'
 
 export interface ListSummary {
   id: string
@@ -131,7 +130,6 @@ export interface Snapshot {
   hints: number
   players: PublicPlayer[]
   lists: PublicList[]
-  lyricCount?: number
   total: number
   round: PublicRound | null
   next: { preview: string; preview2: string | null } | null
@@ -152,7 +150,6 @@ export type ClientMsg =
   | { t: 'next'; i: number }
   | { t: 'again' }
   | { t: 'settings'; settings: Partial<Settings> }
-  | { t: 'lyrics'; entries: LyricEntry[] }
   | { t: 'addList'; id: string }
   | { t: 'removeList'; id: string; owner: number }
 

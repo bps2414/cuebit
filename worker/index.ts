@@ -1,6 +1,5 @@
 import { DEFAULT_SETTINGS, type ListSummary } from '../shared/types.ts'
 import { FEATURED } from '../shared/featured.ts'
-import { cleanLyrics, LYRIC_BYTES } from '../shared/lyrics.ts'
 import { cleanSettings, MAX_LISTS } from './room.ts'
 import { parseLink } from './sources/index.ts'
 
@@ -22,8 +21,7 @@ async function route(req: Request, env: Env): Promise<Response> {
   const { success } = await limiter.limit({ key: req.headers.get('cf-connecting-ip') ?? 'local' })
   if (!success) return fail('Calma aí, muitos pedidos seguidos. Espere um minuto.', 429)
   if (req.method === 'POST') {
-    const limit = at === 'POST rooms/1' ? 20_000 + LYRIC_BYTES : 20_000
-    if (Number(req.headers.get('content-length') ?? 0) > limit) return fail('Pedido grande demais.', 413)
+    if (Number(req.headers.get('content-length') ?? 0) > 20_000) return fail('Pedido grande demais.', 413)
   }
 
   switch (at) {
@@ -61,13 +59,10 @@ async function route(req: Request, env: Env): Promise<Response> {
         body.settings as object | undefined,
         solo,
       )
-      const lyrics = settings.mode === 'letras' ? cleanLyrics(body.lyrics ?? []) : []
-      if (!lyrics) return fail('Confira os arquivos das letras ou importe menos músicas.')
-      if (solo && settings.mode === 'letras' && !lyrics.length) return fail('Adicione as letras das músicas antes de jogar.')
       for (let attempt = 0; attempt < 5; attempt++) {
         const bytes = crypto.getRandomValues(new Uint8Array(4))
         const code = [...bytes].map((b) => LETTERS[b % LETTERS.length]).join('')
-        if (await env.ROOMS.getByName(code).create({ code, solo, pid, lists: strings, settings, avoid, lyrics })) return Response.json({ code })
+        if (await env.ROOMS.getByName(code).create({ code, solo, pid, lists: strings, settings, avoid })) return Response.json({ code })
       }
       return fail('Não consegui criar a sala. Tente de novo.', 503)
     }

@@ -18,8 +18,6 @@
   import Icon from '../lib/Icon.svelte'
   import ListTile from '../lib/ListTile.svelte'
   import ModePicker from '../lib/ModePicker.svelte'
-  import Lyrics from '../lib/Lyrics.svelte'
-  import { cleanLyrics, type LyricEntry } from '../../shared/lyrics.ts'
   import SettingsPicker from '../lib/SettingsPicker.svelte'
   import * as store from '../lib/store.ts'
 
@@ -33,7 +31,6 @@
   let name = $state(store.loadName())
   let busy = $state<'' | 'solo' | 'room' | 'code'>('')
   let error = $state('')
-  let lyrics = $state.raw<LyricEntry[]>([])
   let naming = $state(false)
   let code = $state('')
   let details = $state.raw<Record<string, ListDetail>>({})
@@ -139,16 +136,8 @@
     removed = null
   }
   function set(s: Partial<Settings>) {
-    error = ''
     settings = { ...settings, ...s }
     store.saveSettings(settings)
-  }
-
-  function addLyrics(entries: LyricEntry[]) {
-    const next = cleanLyrics(entries.length ? [...lyrics, ...entries] : [])
-    if (!next) return void (error = 'A coleção ficou grande demais. Importe menos letras.')
-    error = ''
-    lyrics = next
   }
 
   async function start(solo: boolean) {
@@ -159,10 +148,7 @@
     busy = solo ? 'solo' : 'room'
     store.saveName(name.trim())
     try {
-      const { code } = await createRoom({
-        solo, pid: store.playerId, lists: picked.map((l) => l.id), settings, avoid: store.loadHeard(),
-        lyrics: settings.mode === 'letras' ? lyrics : undefined,
-      })
+      const { code } = await createRoom({ solo, pid: store.playerId, lists: picked.map((l) => l.id), settings, avoid: store.loadHeard() })
       go(`/s/${code}`, true)
     } catch (e) {
       error = (e as Error).message
@@ -316,7 +302,6 @@
       {@render comeBackTo()}
       {@render playlists()}
       <ModePicker value={settings.mode} onpick={(mode) => set({ mode })} />
-      {#if settings.mode === 'letras'}<Lyrics count={lyrics.length} hard={settings.level === 'hard'} onadd={addLyrics} />{/if}
     </main>
     <aside aria-label="Sua partida">
       <div class="setup">
@@ -343,7 +328,6 @@
       {@render comeBackTo()}
       {@render playlists()}
       <ModePicker value={settings.mode} onpick={(mode) => set({ mode })} />
-      {#if settings.mode === 'letras'}<Lyrics count={lyrics.length} hard={settings.level === 'hard'} onadd={addLyrics} />{/if}
       <SettingsPicker value={settings} onset={set} />
       <section>
         <h2>Te passaram um código?</h2>
