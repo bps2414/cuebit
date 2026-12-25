@@ -123,6 +123,30 @@ function partner(track: Track, seconds: Track[]): Track | null {
   return at < 0 ? null : seconds.splice(at, 1)[0]!
 }
 
+/**
+ * Draws a duel in which everybody owns the same number of songs. Others' songs pay double, so an uneven
+ * draw would decide the winner among people who got everything right. The total may go a little over `want`.
+ */
+function evenDraw(groups: Map<string, Track[]>, order: (g: Track[]) => Track[], want: number): Track[] {
+  const queues = new Map([...groups].map(([owner, g]) => [Number(owner), order(g)]))
+  const count = new Map([...queues.keys()].map((owner) => [owner, 0]))
+  const drawn: Track[] = []
+  let even = 0
+  while (even < want) {
+    const least = Math.min(...count.values())
+    const behind = shuffle([...count.keys()].filter((o) => count.get(o) === least))
+    const queue = queues.get(behind[0]!)!
+    // A song in two playlists counts for both, so it only fits while both are behind.
+    const at = queue.findIndex((t) => !drawn.includes(t) && t.owners.every((o) => behind.includes(o)))
+    if (at < 0) break
+    const [track] = queue.splice(at, 1)
+    drawn.push(track!)
+    for (const o of track!.owners) count.set(o, count.get(o)! + 1)
+    if (new Set(count.values()).size === 1) even = drawn.length
+  }
+  return drawn.slice(0, even)
+}
+
 const rightOnes = (r: Round) => (r.twist.ask === 'pair' ? pairOf(r.correct) : [r.correct])
 
 export function cleanSettings(base: Settings, input: Partial<Settings> | undefined, solo: boolean): Settings {
@@ -439,7 +463,7 @@ export class Room extends DurableObject<Env> {
     if (mode.rule === 'duel' && !this.here().every((p) => s.lists.some((l) => l.owner === p.n)))
       return 'No Duelo de gostos cada um coloca a própria playlist. Falta a de alguém.'
 
-    const want = mode.rule === 'lives' ? SURVIVAL_ROUNDS : s.settings.rounds
+    let want = mode.rule === 'lives' ? SURVIVAL_ROUNDS : s.settings.rounds
     const ids = [...new Set(s.lists.map((l) => l.id))]
     const pools = new Map(await Promise.all(ids.map(async (id) => [id, await this.env.PLAYLISTS.getByName(id).pool(want + 8)] as const)))
 
@@ -469,11 +493,12 @@ export class Room extends DurableObject<Env> {
     // Never heard first, then whatever was heard longest ago. Take turns between playlists so a huge
     // one does not drown the others.
     const recency = new Map(s.avoid.map((vid, i) => [vid, i + Math.random() * 15]))
-    const queues = shuffle([...groups.values()]).map((g) => {
+    const freshFirst = (g: Track[]) => {
       const fresh = g.filter((t) => !recency.has(t.vid))
       const heard = g.filter((t) => recency.has(t.vid)).sort((a, b) => recency.get(a.vid)! - recency.get(b.vid)!)
       return [...spread(fresh), ...heard]
-    })
+    }
+    const queues = shuffle([...groups.values()]).map(freshFirst)
     const drawn: Track[] = []
     const used = new Set<Track>()
     // Two songs a round need twice as many, and the second ones go through the same draw.
@@ -487,6 +512,13 @@ export class Room extends DurableObject<Env> {
           drawn.push(t)
         }
       }
+    }
+    if (mode.rule === 'duel') {
+      const even = evenDraw(groups, freshFirst, want)
+      if (!even.length) return 'As playlists são parecidas demais pra um duelo justo. Alguém precisa colocar outra.'
+      // Everything else stays at hand, to replace a song without a clip by another of the same person.
+      drawn.splice(0, drawn.length, ...even, ...shuffle(pool.filter((t) => !even.includes(t))).slice(0, 60))
+      want = even.length
     }
     const count = Math.min(want, pairs ? Math.floor(drawn.length / 2) : drawn.length)
     const seconds = pairs ? drawn.splice(count, count) : []
@@ -583,8 +615,11 @@ export class Room extends DurableObject<Env> {
       return one && (two || !r.second) ? { preview: one, preview2: two } : null
     }
     let clips = await load(round)
-    while (!clips && s.spares.length) {
-      const spare = s.spares[0]!
+    const duel = MODES[s.settings.mode].rule === 'duel'
+    const owners = String(round.track.owners)
+    while (!clips) {
+      const spare = s.spares.find((t) => !duel || String(t.owners) === owners)
+      if (!spare) break
       const pool = [...s.rounds.map((r) => r.track), ...s.spares]
       const redone = this.deal(spare, round.twist, pool)
       const usable = round.twist.ask === 'type' || redone.options.length >= 4

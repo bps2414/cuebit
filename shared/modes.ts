@@ -70,7 +70,7 @@ export const MODES = {
   },
   duelo: {
     name: 'Duelo de gostos',
-    text: 'Cada um traz a sua playlist. Acertar música dos outros vale o dobro.',
+    text: 'Cada um traz a sua playlist e entra com a mesma quantidade de músicas. Acertar as dos outros vale o dobro.',
     group: 'Um contra o outro',
     rule: 'duel',
     solo: false,
