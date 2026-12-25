@@ -197,7 +197,7 @@ export class Game {
   private syncMusic() {
     const s = this.snap
     const r = s?.round
-    if (!s || !r) {
+    if (!s || !r?.preview) {
       if (this.playing) audio.stop(0.8)
       this.playing = ''
       audio.keep([])
@@ -221,7 +221,7 @@ export class Game {
       this.playing = ''
       return
     }
-    const twisted = r.twist.reverse || r.twist.rate !== 1 || r.twist.clip > 0 || r.twist.muffle !== 'none'
+    const twisted = r.twist.ask === 'lyrics' || r.twist.reverse || r.twist.rate !== 1 || r.twist.clip > 0 || r.twist.muffle !== 'none'
     // On the reveal a distorted round plays again, now as it really sounds.
     const want = s.phase === 'reveal' && twisted ? `${key}:clean` : key
     if (this.playing === want) return

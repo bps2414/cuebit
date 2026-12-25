@@ -1,6 +1,8 @@
 import { DurableObject } from 'cloudflare:workers'
 import { CURSE_IDS, CURSES, LIVES, MODE_IDS, MODES, twistsFor, type Ask, type CurseId, type Mode, type Twist } from '../shared/modes.ts'
 import { shuffle } from '../shared/random.ts'
+import { cleanLyrics, lyricKey, LYRIC_BYTES, type LyricEntry } from '../shared/lyrics.ts'
+import { lyricDraw } from './lyrics.ts'
 import {
   DEFAULT_SETTINGS,
   HINT_CHOICES,
@@ -54,6 +56,8 @@ interface Track extends Song {
 }
 interface Round {
   track: Track
+  /** Only for lyrics. The last line stays private until this player asks for it. */
+  verses?: string[]
   /** The other song when two play at once. */
   second?: Track | null
   twist: Twist
@@ -79,6 +83,7 @@ interface State {
   settings: Settings
   players: Player[]
   lists: PublicList[]
+  lyrics?: LyricEntry[]
   rounds: Round[]
   spares: Track[]
   avoid: string[]
@@ -95,6 +100,7 @@ interface State {
   tries: number
 }
 export interface CreateRoom {
+  lyrics: LyricEntry[]
   code: string
   solo: boolean
   pid: string
@@ -235,6 +241,7 @@ export class Room extends DurableObject<Env> {
       settings: input.settings,
       players: [],
       lists: [],
+      lyrics: input.lyrics,
       rounds: [],
       spares: [],
       avoid: input.avoid,
@@ -315,7 +322,7 @@ export class Room extends DurableObject<Env> {
 
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
     const s = this.s
-    if (!s || typeof raw !== 'string' || raw.length > 14_000) return
+    if (!s || typeof raw !== 'string' || raw.length > LYRIC_BYTES + 100) return
     if (!this.allow(ws)) return ws.close(4003, 'Mensagens demais. Entre de novo.')
     let m: ClientMsg
     try {
@@ -323,6 +330,7 @@ export class Room extends DurableObject<Env> {
     } catch {
       return
     }
+    if (m?.t !== 'lyrics' && raw.length > 14_000) return
     if (m?.t === 'ping') return this.send(ws, { t: 'pong', c: m.c, s: Date.now() })
     const pid = this.ctx.getTags(ws)[0]
     const me = s.players.find((p) => p.pid === pid)
@@ -376,6 +384,15 @@ export class Room extends DurableObject<Env> {
         const settings = cleanSettings(s.settings, m.settings, s.solo)
         if (!this.editable() || JSON.stringify(settings) === JSON.stringify(s.settings)) return
         s.settings = settings
+        this.unready()
+        return this.commit()
+      }
+      case 'lyrics': {
+        if (!this.editable() || s.settings.mode !== 'letras' || me.n !== this.host()) return
+        if (!Array.isArray(m.entries)) return
+        const entries = cleanLyrics(m.entries.length ? [...(s.lyrics ?? []), ...m.entries] : [])
+        if (!entries) return this.send(ws, { t: 'error', msg: 'Confira as letras ou importe menos músicas.' })
+        s.lyrics = entries
         this.unready()
         return this.commit()
       }
@@ -528,6 +545,19 @@ export class Room extends DurableObject<Env> {
       }
     }
     const pool = [...all.values()]
+    const hard = s.settings.level === 'hard'
+    const passages = modeId === 'letras'
+      ? lyricDraw(s.lyrics ?? [], hard, new Map(s.rounds.map((r) => [lyricKey(r.track), r.verses?.[0] ?? ''])))
+      : null
+    if (passages) {
+      const minimum = hard ? 6 : 4
+      if (new Set(pool.map((t) => norm(t.title))).size < minimum)
+        return `Escolha playlists com pelo menos ${minimum} títulos diferentes disponíveis.`
+      // Every title can be a distractor. Only songs with matching lyrics can be answers.
+      for (const [id, tracks] of groups) groups.set(id, tracks.filter((t) => passages.has(lyricKey(t))))
+      if (![...groups.values()].some((tracks) => tracks.length))
+        return `Nenhuma letra combinou com a playlist. Confira artista, título e pelo menos ${hard ? 2 : 4} versos seguidos sem o título.`
+    }
     const manyArtists = new Set(pool.map((t) => norm(t.artist))).size >= 4
     const manyCovers = new Set(pool.map((t) => t.cover)).size >= 4
     const fits = (ask: Ask) => (ask === 'artist' ? manyArtists : ask === 'cover' ? manyCovers : true)
@@ -557,12 +587,16 @@ export class Room extends DurableObject<Env> {
     }
     const count = Math.min(want, pairs ? Math.floor(drawn.length / 2) : drawn.length)
     const seconds = pairs ? drawn.splice(count, count) : []
-    s.spares = drawn.slice(count)
+    s.spares = passages ? [] : drawn.slice(count)
     const twists = twistsFor(modeId, count, mode.hard || s.settings.level === 'hard', fits)
     // Shuffled in short blocks: whose turn it is stays a surprise, and new songs still come before heard ones.
     const order: Track[] = []
     for (let at = 0; at < count; at += 6) order.push(...shuffle(drawn.slice(at, Math.min(count, at + 6))))
-    s.rounds = order.map((track, i) => this.deal(track, twists[i]!, pool, partner(track, seconds), new Set(order.slice(0, i))))
+    s.rounds = order.map((track, i) => {
+      const round = this.deal(track, twists[i]!, pool, partner(track, seconds), new Set(order.slice(0, i)))
+      if (passages) round.verses = passages.get(lyricKey(track))
+      return round
+    })
     s.saboteur = null
     s.curse = null
     s.tries = 0
@@ -615,7 +649,7 @@ export class Room extends DurableObject<Env> {
     }
     round.options = cards.map((t) => ({
       ...(twist.ask === 'artist' ? { title: t.artist, artist: '' } : { title: t.title, artist: twist.bare ? '' : t.artist }),
-      ...(((!twist.bare && this.s!.settings.covers) || twist.ask === 'cover') && { cover: t.cover }),
+      ...(((!twist.bare && twist.ask !== 'lyrics' && this.s!.settings.covers) || twist.ask === 'cover') && { cover: t.cover }),
     }))
     return round
   }
@@ -654,7 +688,7 @@ export class Room extends DurableObject<Env> {
     let clips = await load(round)
     const duel = MODES[s.settings.mode].rule === 'duel'
     const owners = String(round.track.owners)
-    while (!clips) {
+    while (!clips && !round.verses) {
       const spare = s.spares.find((t) => !duel || String(t.owners) === owners)
       if (!spare) break
       const pool = [...s.rounds.map((r) => r.track), ...s.spares]
@@ -677,6 +711,13 @@ export class Room extends DurableObject<Env> {
     s.phase = 'load'
     s.cur = i
     s.loaded = []
+    // Text is ready at the draw. A missing preview must never replace the song or stall reading.
+    if (s.rounds[i]?.verses) {
+      this.ctx.waitUntil(this.prepare(i).then(() => {
+        if (s.phase === 'reveal' && s.cur === i && s.rounds[i]?.preview) this.broadcast()
+      }))
+      return this.go()
+    }
     await this.schedule(LOAD_MS + 4000)
     const round = s.rounds[i]!
     const reached = await this.prepare(i)
@@ -781,7 +822,7 @@ export class Room extends DurableObject<Env> {
     const left = me.hints ?? s.settings.hints
     if (!round || left <= 0 || round.hints?.[me.n]) return
     const wrong = round.options.map((_, o) => o).filter((o) => !rightOnes(round).includes(o))
-    round.hints = { ...round.hints, [me.n]: shuffle(wrong).slice(0, wrong.length > 3 ? 3 : round.twist.ask === 'pair' ? 1 : 2) }
+    round.hints = { ...round.hints, [me.n]: round.verses ? [] : shuffle(wrong).slice(0, wrong.length > 3 ? 3 : round.twist.ask === 'pair' ? 1 : 2) }
     me.hints = left - 1
     this.commit()
   }
@@ -854,7 +895,7 @@ export class Room extends DurableObject<Env> {
     }
     await this.schedule(s.settings.pause * 1000 + (s.saboteur !== null || (rule === 'bank' && !s.solo) ? 2000 : 0))
     this.commit()
-    if (i + 1 < s.rounds.length && !this.over()) {
+    if (!round.verses && i + 1 < s.rounds.length && !this.over()) {
       await this.prepare(i + 1)
       if (s.phase === 'reveal' && s.cur === i) this.broadcast()
     }
@@ -980,16 +1021,18 @@ export class Room extends DurableObject<Env> {
         pot: p.pot ?? 0,
       })),
       lists: s.lists,
+      lyricCount: s.lyrics?.length ?? 0,
       total: s.rounds.length,
-      round: r?.preview
+      round: r && (r.preview || r.verses)
         ? {
             i: s.cur,
-            preview: r.preview,
+            preview: r.verses && s.phase !== 'reveal' ? null : r.preview,
+            verses: r.verses?.slice(0, -1),
             preview2: r.preview2 ?? null,
             offset: r.offset ?? 0,
             cover: s.phase === 'reveal' ? r.track.cover : null,
             cut: r.hints?.[me.n] ?? [],
-            clue: r.twist.ask === 'type' && r.hints?.[me.n] ? clue(r.track) : '',
+            clue: r.hints?.[me.n] ? r.verses?.at(-1) ?? (r.twist.ask === 'type' ? clue(r.track) : '') : '',
             twist: r.curse && r.curse.by !== me.n ? { ...r.twist, ...CURSES[r.curse.id].twist } : r.twist,
             curse: r.curse,
             // Covers only: the names would be sitting in the page for anyone to read.
@@ -1004,7 +1047,7 @@ export class Room extends DurableObject<Env> {
             }),
           }
         : null,
-      next: next?.preview ? { preview: next.preview, preview2: next.preview2 ?? null } : null,
+      next: next?.preview && !next.verses ? { preview: next.preview, preview2: next.preview2 ?? null } : null,
       history:
         s.phase === 'end'
           ? s.rounds.map((r) => ({ song: song(r.track), second: r.second ? song(r.second) : null, correct: r.correct, options: r.options, picks: r.picks }))

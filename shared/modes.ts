@@ -1,6 +1,6 @@
 import { shuffle } from './random.ts'
 
-export type Ask = 'song' | 'artist' | 'type' | 'cover' | 'pair'
+export type Ask = 'song' | 'artist' | 'type' | 'cover' | 'pair' | 'lyrics'
 export type Rule = 'race' | 'first' | 'lives' | 'duel' | 'sabotage' | 'bet' | 'bank' | 'coop' | 'steal'
 
 /** How a round sounds and how it is answered. */
@@ -88,6 +88,14 @@ export const MODES = {
   sobrevivencia: { name: 'Sobrevivência', text: 'Três vidas. Errou ou travou, perde uma.', group: 'Um contra o outro', rule: 'lives', solo: true, twist: {} },
   primeiro: { name: 'Primeiro leva', text: 'Só pontua quem acertar primeiro. Errou, ficou de fora da rodada.', group: 'Um contra o outro', rule: 'first', solo: false, twist: {} },
   classico: { name: 'Clássico', text: 'Ouça e escolha a música certa.', group: 'Teste de ouvido', rule: 'race', solo: true, twist: {} },
+  letras: {
+    name: 'Qual é a letra?',
+    text: 'Leia os versos e escolha a música. O som só entra na resposta.',
+    group: 'Teste de ouvido',
+    rule: 'race',
+    solo: true,
+    twist: { ask: 'lyrics' },
+  },
   foco: {
     name: 'Fora de foco',
     text: 'O som começa abafado e as capas borradas. Tudo vai ficando nítido junto.',
@@ -146,12 +154,13 @@ export function twistsFor(mode: ModeId, count: number, hard: boolean, fits: (ask
   const out: Twist[] = []
   while (out.length < count) out.push(...shuffle(deck).map((t) => ({ ...PLAIN, ...t })))
   // Where the covers coming into focus are the whole point, they stay.
-  if (hard) for (const t of out) Object.assign(t, { bare: t.muffle !== 'open', clip: t.clip || (t.muffle === 'open' ? 0 : 5) })
+  if (hard) for (const t of out) Object.assign(t, { bare: t.muffle !== 'open', clip: t.clip || (t.muffle === 'open' || t.ask === 'lyrics' ? 0 : 5) })
   return out.slice(0, count)
 }
 
 /** Short label for what is odd about the round, shown while it plays. */
 export function twistLabel(t: Twist): string {
+  if (t.ask === 'lyrics') return 'De que música é essa letra?'
   if (t.ask === 'type') return 'Escreva o nome da música'
   if (t.ask === 'artist') return 'Quem canta?'
   if (t.ask === 'cover') return 'Qual é a capa?'

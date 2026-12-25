@@ -1,4 +1,6 @@
 import type { SourceTrack } from './sources/types.ts'
+import { norm } from '../shared/norm.ts'
+export { norm }
 
 export interface Match {
   dz: number
@@ -14,13 +16,6 @@ async function deezer(path: string): Promise<any> {
   const body: any = await res.json()
   if (body.error?.code === 4) throw new QuotaError('deezer quota')
   return body
-}
-
-export const norm = (s: string) => {
-  const base = s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '')
-  const words = (t: string) => t.replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
-  const short = words(base.replace(/\([^)]*\)|\[[^\]]*\]/g, ' ').replace(/\s(feat|ft|part)\b.*/, ''))
-  return short || words(base)
 }
 
 const JUNK =

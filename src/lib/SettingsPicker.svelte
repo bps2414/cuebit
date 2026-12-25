@@ -12,6 +12,7 @@
       pair: 'Seis opções sem capa nem artista, e as músicas tocam só alguns segundos.',
       artist: 'Seis artistas sem capa, e a música toca só alguns segundos.',
       cover: 'Seis capas, e a música toca só alguns segundos.',
+      lyrics: 'Um ou dois versos e seis títulos, sem o nome do artista.',
       type: 'Sem capa de pista, e a música toca só alguns segundos.',
     }[mode.twist.ask ?? 'song'],
   )
@@ -62,7 +63,7 @@
         options={HINT_CHOICES.map((value) => ({ value, text: value ? String(value) : 'Sem' }))}
         onpick={(hints) => onset({ hints })}
       />
-      {#if mode.twist.ask !== 'cover' && mode.twist.ask !== 'type' && !mode.hard && !(levels && value.level === 'hard')}
+      {#if mode.twist.ask !== 'cover' && mode.twist.ask !== 'type' && mode.twist.ask !== 'lyrics' && !mode.hard && !(levels && value.level === 'hard')}
         <Segmented
           label="Capinhas nas opções"
           value={value.covers ? 'on' : 'off'}

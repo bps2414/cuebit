@@ -1,4 +1,5 @@
 import type { CurseId, ModeId, Twist } from './modes.ts'
+import type { LyricEntry } from './lyrics.ts'
 
 export interface ListSummary {
   id: string
@@ -88,7 +89,8 @@ export interface Pick {
 }
 export interface PublicRound {
   i: number
-  preview: string
+  preview: string | null
+  verses?: string[]
   /** The other song when two play at once. */
   preview2: string | null
   /** Where in the clip the music starts, in seconds. */
@@ -99,7 +101,7 @@ export interface PublicRound {
   options: Option[]
   /** Options this player's hint ruled out. */
   cut: number[]
-  /** What the hint says when there are no options. */
+  /** Initials for typed answers or one more line of lyrics. */
   clue: string
   startAt: number
   endsAt: number
@@ -129,6 +131,7 @@ export interface Snapshot {
   hints: number
   players: PublicPlayer[]
   lists: PublicList[]
+  lyricCount?: number
   total: number
   round: PublicRound | null
   next: { preview: string; preview2: string | null } | null
@@ -149,6 +152,7 @@ export type ClientMsg =
   | { t: 'next'; i: number }
   | { t: 'again' }
   | { t: 'settings'; settings: Partial<Settings> }
+  | { t: 'lyrics'; entries: LyricEntry[] }
   | { t: 'addList'; id: string }
   | { t: 'removeList'; id: string; owner: number }
 

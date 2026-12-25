@@ -8,7 +8,8 @@
   const shown = $derived(MODES[peek ?? value])
 
   function surprise() {
-    const others = MODE_IDS.filter((id) => id !== value)
+    // Lyrics need a collection supplied by the player.
+    const others = MODE_IDS.filter((id) => id !== value && id !== 'letras')
     onpick(others[Math.floor(Math.random() * others.length)]!)
   }
 </script>

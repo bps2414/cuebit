@@ -168,7 +168,7 @@
   </ol>
 {/snippet}
 
-<div class={['round', { reveal: !!answer, room: !snap.solo }]}>
+<div class={['round', { reveal: !!answer, room: !snap.solo, reading: !!r.verses && !answer }]}>
   <div class="stage" aria-hidden="true">
     {#key `${r.i} ${r.preview}`}
       <div class="art" bind:this={art}>
@@ -259,6 +259,15 @@
       </div>
       <div class="bar" role="presentation"><i {@attach along([{ transform: 'none' }, { transform: 'scaleX(0)' }])}></i></div>
 
+      {#if r.verses}
+        <blockquote class="verses" aria-live="polite">
+          {#if started}
+            {#each r.verses as line}<p dir="auto">{line}</p>{/each}
+            {#if r.clue}<p class="extra" dir="auto">{r.clue}</p>{/if}
+          {/if}
+        </blockquote>
+      {/if}
+
       {#if r.twist.ask === 'type'}
         {#if locked}
           <p class="wait">Acertou! {snap.solo ? '' : 'Esperando os outros.'}</p>
@@ -307,10 +316,10 @@
           {/each}
         </div>
       {/if}
-      {#if r.clue}<p class="clue">{r.clue}</p>
+      {#if r.clue && !r.verses}<p class="clue">{r.clue}</p>
       {:else if canHint}
         <button class="help" onclick={() => game.send({ t: 'hint', i: r.i })}>
-          <b>{r.twist.ask === 'type' ? 'Dica: artista e iniciais' : r.options.length > 4 ? 'Dica: tirar três erradas' : two ? 'Dica: tirar uma errada' : 'Dica: tirar duas erradas'}</b>
+          <b>{r.verses ? 'Mais um verso' : r.twist.ask === 'type' ? 'Dica: artista e iniciais' : r.options.length > 4 ? 'Dica: tirar três erradas' : two ? 'Dica: tirar uma errada' : 'Dica: tirar duas erradas'}</b>
           <span class="num">{mode.rule === 'bank' ? 'o risco não dobra' : 'vale metade'}, {snap.hints === 1 ? 'resta 1' : `restam ${snap.hints}`}</span>
         </button>
       {/if}
@@ -356,9 +365,9 @@
     </div>
   </dialog>
 
-  {#if !hears}
+  {#if !hears && !r.verses}
     <p class="speaker"><Icon name="sound" size={18} />O som sai no aparelho de {nameOf(snap.host)}</p>
-  {:else if game.silent}
+  {:else if hears && game.silent && r.preview}
     <button class="btn main unmute" onclick={unlock}><Icon name="sound" />Toque para ouvir</button>
   {/if}
 </div>
@@ -441,6 +450,41 @@
   .mid {
     display: grid;
     place-items: center;
+  }
+  .verses {
+    margin: 0 auto clamp(16px, 3svh, 32px);
+    min-height: 3lh;
+    max-width: 52ch;
+    font-size: clamp(1.125rem, 4.9cqi, 2rem);
+    line-height: 1.35;
+    font-weight: 650;
+    text-align: center;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+    text-shadow: 0 2px 14px rgb(16 14 20 / 0.55);
+  }
+  .extra {
+    color: var(--right);
+  }
+  @media (max-width: 1023px) {
+    .reading {
+      grid-template-rows: auto 1fr;
+    }
+    .reading .mid, .reading main {
+      grid-area: 2 / 1;
+      align-self: center;
+    }
+    .reading .mid {
+      pointer-events: none;
+      z-index: 1;
+    }
+    .reading main {
+      padding-top: 16px;
+    }
+    .reading .option {
+      min-height: 48px;
+      padding-block: 7px;
+    }
   }
   .count {
     font-size: 9rem;
