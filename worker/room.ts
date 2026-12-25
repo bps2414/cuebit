@@ -106,13 +106,14 @@ export interface CreateRoom {
 /** Deals a playlist so that no artist comes back before the others had a turn. */
 function spread(tracks: Track[]): Track[] {
   const times = new Map<string, number>()
-  return shuffle(tracks)
-    .map((t) => {
-      const artist = norm(t.artist)
-      const nth = times.get(artist) ?? 0
-      times.set(artist, nth + 1)
-      return { t, nth }
-    })
+  const dealt = shuffle(tracks).map((t) => {
+    const artist = norm(t.artist)
+    const nth = times.get(artist) ?? 0
+    times.set(artist, nth + 1)
+    return { t, nth }
+  })
+  // Shuffled again because whoever has more songs tends to have the first one early.
+  return shuffle(dealt)
     .sort((a, b) => a.nth - b.nth)
     .map(({ t }) => t)
 }
@@ -123,25 +124,69 @@ function partner(track: Track, seconds: Track[]): Track | null {
   return at < 0 ? null : seconds.splice(at, 1)[0]!
 }
 
+type Picker = (from: Track[]) => Track | null
+
+/**
+ * Draws songs by taking turns between artists, so someone with thirty songs in the playlist shows up as
+ * often as someone with one. Within that, songs never heard come first, then the ones heard longest ago.
+ */
+function picker(pool: Track[], heard: string[]): Picker {
+  const at = new Map(heard.map((vid, i) => [vid, i]))
+  const artist = new Map(pool.map((t) => [t, norm(t.artist)]))
+  const lastHeard = new Map<string, number>()
+  for (const t of pool) {
+    const i = at.get(t.vid)
+    if (i !== undefined) lastHeard.set(artist.get(t)!, Math.max(i, lastHeard.get(artist.get(t)!) ?? -1))
+  }
+  const artists = new Set(artist.values()).size
+  const thisGame = new Map<string, number>()
+  const used = new Set<Track>()
+  let clock = heard.length
+  return (from) => {
+    let best: Track | null = null
+    let bestCost = [Infinity]
+    for (const t of shuffle(from)) {
+      if (used.has(t)) continue
+      const name = artist.get(t)!
+      const last = lastHeard.get(name)
+      const cost = [
+        thisGame.get(name) ?? 0,
+        // Artists rest for a while after they played, in this game or in the previous ones.
+        last !== undefined && clock - last < artists * 0.6 ? 1 : 0,
+        at.has(t.vid) ? 1 : 0,
+        at.get(t.vid) ?? 0,
+      ]
+      const diff = cost.findIndex((c, i) => c !== (bestCost[i] ?? Infinity))
+      if (diff >= 0 && cost[diff]! < (bestCost[diff] ?? Infinity)) {
+        best = t
+        bestCost = cost
+      }
+    }
+    if (!best) return null
+    const name = artist.get(best)!
+    used.add(best)
+    thisGame.set(name, (thisGame.get(name) ?? 0) + 1)
+    lastHeard.set(name, clock++)
+    return best
+  }
+}
+
 /**
  * Draws a duel in which everybody owns the same number of songs. Others' songs pay double, so an uneven
  * draw would decide the winner among people who got everything right. The total may go a little over `want`.
  */
-function evenDraw(groups: Map<string, Track[]>, order: (g: Track[]) => Track[], want: number): Track[] {
-  const queues = new Map([...groups].map(([owner, g]) => [Number(owner), order(g)]))
-  const count = new Map([...queues.keys()].map((owner) => [owner, 0]))
+function evenDraw(groups: Map<string, Track[]>, pick: Picker, want: number): Track[] {
+  const count = new Map([...groups.keys()].map((owner) => [Number(owner), 0]))
   const drawn: Track[] = []
   let even = 0
   while (even < want) {
     const least = Math.min(...count.values())
     const behind = shuffle([...count.keys()].filter((o) => count.get(o) === least))
-    const queue = queues.get(behind[0]!)!
     // A song in two playlists counts for both, so it only fits while both are behind.
-    const at = queue.findIndex((t) => !drawn.includes(t) && t.owners.every((o) => behind.includes(o)))
-    if (at < 0) break
-    const [track] = queue.splice(at, 1)
-    drawn.push(track!)
-    for (const o of track!.owners) count.set(o, count.get(o)! + 1)
+    const track = pick(groups.get(String(behind[0]))!.filter((t) => t.owners.every((o) => behind.includes(o))))
+    if (!track) break
+    drawn.push(track)
+    for (const o of track.owners) count.set(o, count.get(o)! + 1)
     if (new Set(count.values()).size === 1) even = drawn.length
   }
   return drawn.slice(0, even)
@@ -491,31 +536,20 @@ export class Room extends DurableObject<Env> {
     if (new Set(pool.map((t) => norm(t.title))).size < 4)
       return 'Achei poucas músicas com trecho nessas playlists. Coloque outra ou tente de novo em alguns segundos.'
 
-    // Never heard first, then whatever was heard longest ago. Take turns between playlists so a huge
-    // one does not drown the others.
-    const recency = new Map(s.avoid.map((vid, i) => [vid, i + Math.random() * 15]))
-    const freshFirst = (g: Track[]) => {
-      const fresh = g.filter((t) => !recency.has(t.vid))
-      const heard = g.filter((t) => recency.has(t.vid)).sort((a, b) => recency.get(a.vid)! - recency.get(b.vid)!)
-      return [...spread(fresh), ...heard]
-    }
-    const queues = shuffle([...groups.values()]).map(freshFirst)
+    // Playlists take turns too, so a huge one does not drown the others.
+    const turns = shuffle([...groups.values()])
     const drawn: Track[] = []
-    const used = new Set<Track>()
     // Two songs a round need twice as many, and the second ones go through the same draw.
     const pairs = modeId === 'mashup'
-    while (drawn.length < (pairs ? want * 2 : want) + 8 && queues.some((q) => q.length)) {
-      for (const q of queues) {
-        let t = q.shift()
-        while (t && used.has(t)) t = q.shift()
-        if (t) {
-          used.add(t)
-          drawn.push(t)
-        }
-      }
+    const enough = (pairs ? want * 2 : want) + 8
+    const pick = picker(pool, s.avoid)
+    for (let dry = 0, turn = 0; mode.rule !== 'duel' && drawn.length < enough && dry < turns.length; turn++) {
+      const track = pick(turns[turn % turns.length]!)
+      if (track) drawn.push(track)
+      dry = track ? 0 : dry + 1
     }
     if (mode.rule === 'duel') {
-      const even = evenDraw(groups, freshFirst, want)
+      const even = evenDraw(groups, pick, want)
       if (!even.length) return 'As playlists são parecidas demais pra um duelo justo. Alguém precisa colocar outra.'
       // Everything else stays at hand, to replace a song without a clip by another of the same person.
       drawn.splice(0, drawn.length, ...even, ...shuffle(pool.filter((t) => !even.includes(t))).slice(0, 60))
@@ -548,8 +582,11 @@ export class Room extends DurableObject<Env> {
     const taken = new Set([track, ...wrong].map(key))
     const artists = new Set([track, ...wrong].map((t) => norm(t.artist)))
     // Plain chance on purpose: any rotation of the wrong options would tell them from the right one.
-    // Songs that already were an answer go last, since everyone would rule them out.
-    const mixed = shuffle(pool).sort((a, b) => Number(played.has(a)) - Number(played.has(b)))
+    // Artists have equal odds, however many songs each one has in the playlist. The ones that already were
+    // an answer go last, since everyone would rule them out.
+    const done = new Set([...played].map((t) => norm(t.artist)))
+    const over = (t: Track) => (played.has(t) ? 2 : done.has(norm(t.artist)) ? 1 : 0)
+    const mixed = spread(pool).sort((a, b) => over(a) - over(b))
     const want = twist.bare ? 5 : 3
     // With the names hidden, songs by the same voice are the hardest to tell apart.
     if (twist.bare && twist.ask === 'song') {
