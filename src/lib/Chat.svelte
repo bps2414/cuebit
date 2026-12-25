@@ -85,21 +85,21 @@
     <div class="head">
       <div>
         <strong>Chat da sala</strong>
-        {#if guessing}<small>Nomes de músicas ficam censurados</small>{/if}
+        {#if guessing}<small>Possíveis respostas ficam ocultas</small>{/if}
       </div>
       {#if onclose}
         <button class="icon-btn" type="button" onclick={onclose} aria-label="Fechar chat"><Icon name="x" size={20} /></button>
       {/if}
     </div>
   {:else if guessing}
-    <p class="shield">Nomes de músicas ficam censurados durante a rodada.</p>
+    <p class="shield">Possíveis respostas ficam ocultas durante a rodada.</p>
   {/if}
 
   <div class="feed-wrap">
     <div class="feed" bind:this={scroller} onscroll={onScroll} role="log" aria-live="polite" aria-relevant="additions">
       {#if !messages.length}
         <p class="empty">
-          Converse com a sala por aqui. Durante a música, nomes de faixas e artistas são censurados automaticamente.
+          Converse com a sala por aqui. Durante a rodada, o chat oculta possíveis respostas.
         </p>
       {:else}
         {#each messages as m, i (m.id)}

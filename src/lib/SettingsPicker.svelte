@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { MODES, type Mode } from '../../shared/modes.ts'
+  import { isQuiz, MODES, type Mode } from '../../shared/modes.ts'
   import { HINT_CHOICES, PAUSE_CHOICES, ROUND_CHOICES, SECOND_CHOICES, type Settings } from '../../shared/types.ts'
   import Segmented from './Segmented.svelte'
   let { value, room = false, onset }: { value: Settings; room?: boolean; onset: (s: Partial<Settings>) => void } = $props()
@@ -20,6 +20,12 @@
 </script>
 
 <section>
+  {#if isQuiz(value.mode)}
+    <div class="row">
+      <Segmented label="Quantas rodadas" value={value.rounds === 5 ? 5 : 10} options={plain([5, 10])} onpick={(rounds) => onset({ rounds })} />
+      <Segmented label="Pausa entre rodadas" value={value.pause} options={plain(PAUSE_CHOICES, ' s')} onpick={(pause) => onset({ pause })} />
+    </div>
+  {:else}
   <div class="row">
     {#if mode.rule !== 'lives'}
       <Segmented label="Quantas músicas" value={value.rounds} options={plain(ROUND_CHOICES)} onpick={(rounds) => onset({ rounds })} />
@@ -88,6 +94,7 @@
       {/if}
     </div>
   </details>
+  {/if}
 </section>
 
 <style>

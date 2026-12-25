@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers'
-import { CURSE_IDS, CURSES, LIVES, MODE_IDS, MODES, twistsFor, type Ask, type CurseId, type Mode, type Twist } from '../shared/modes.ts'
+import { beginQuiz, drawQuiz, explore, nextQuizEvent, quizView, reviewQuiz, solve, type QuizRound } from './quiz/index.ts'
+import { categoryOf, isQuiz, CURSE_IDS, CURSES, LIVES, MODE_IDS, MODES, twistsFor, type Ask, type CurseId, type Mode, type Twist } from '../shared/modes.ts'
 import { shuffle } from '../shared/random.ts'
 import {
   DEFAULT_SETTINGS,
@@ -85,6 +86,7 @@ interface State {
   players: Player[]
   lists: PublicList[]
   rounds: Round[]
+  quizzes?: QuizRound[]
   spares: Track[]
   avoid: string[]
   cur: number
@@ -212,6 +214,7 @@ export function cleanSettings(base: Settings, input: Partial<Settings> | undefin
   if (typeof input?.covers === 'boolean') s.covers = input.covers
   // Each player hears something different here, so one shared speaker cannot work.
   if (s.mode === 'sabotagem') s.sound = 'all'
+  if (isQuiz(s.mode) && s.rounds !== 5) s.rounds = 10
   return s
 }
 
@@ -253,7 +256,7 @@ export class Room extends DurableObject<Env> {
       curse: null,
       tries: 0,
     }
-    for (const id of input.lists) await this.addList(1, id)
+    if (!isQuiz(input.settings.mode)) for (const id of input.lists) await this.addList(1, id)
     this.save()
     await this.ctx.storage.setAlarm(Date.now() + IDLE_MS)
     return true
@@ -346,6 +349,22 @@ export class Room extends DurableObject<Env> {
         s.loaded.push(me.n)
         this.save()
         return this.maybeGo()
+      case 'explore':
+      case 'solve': {
+        const r = s.quizzes?.[s.cur]
+        const now = Date.now()
+        if (!r || s.phase !== 'play' || s.cur !== m.i || r.results[me.n] || now < r.startAt || now >= r.endsAt) return
+        if (m.t === 'explore') {
+          if (explore(r, me.n, m.action)) {
+            this.save()
+            this.send(ws, { t: 'state', s: this.snapshot(me, new Set(this.here().map((p) => p.n)), this.host()) })
+          }
+          return
+        }
+        if (!solve(r, me.n, m.choices, now)) return
+        this.commit()
+        return this.maybeReveal()
+      }
       case 'answer':
         return this.answer(me, m.i, m.pick, m.bet)
       case 'curse':
@@ -373,6 +392,7 @@ export class Room extends DurableObject<Env> {
         if (s.solo || me.n !== this.host() || s.phase === 'lobby' || s.phase === 'end') return
         s.phase = 'lobby'
         s.rounds = []
+        s.quizzes = undefined
         s.deadline = 0
         this.unready()
         await this.ctx.storage.setAlarm(Date.now() + IDLE_MS)
@@ -407,10 +427,14 @@ export class Room extends DurableObject<Env> {
         this.unready()
         return this.commit()
       case 'again':
+        if (s.phase === 'end' && m.mode && MODE_IDS.includes(m.mode) && categoryOf(m.mode) === categoryOf(s.settings.mode)) {
+          s.settings = cleanSettings(s.settings, { mode: m.mode }, s.solo)
+        }
         if (s.solo && (s.phase === 'end' || s.phase === 'lobby')) return void (await this.start())
         if (s.phase !== 'end') return
         s.phase = 'lobby'
         s.rounds = []
+        s.quizzes = undefined
         this.unready()
         return this.commit()
       case 'chat':
@@ -510,8 +534,10 @@ export class Room extends DurableObject<Env> {
       return
     }
     const round = s.rounds[s.cur]
-    const candidates =
-      (s.phase === 'load' || s.phase === 'play') && round
+    const q = s.phase === 'play' ? s.quizzes?.[s.cur]?.question : undefined
+    const candidates = q
+      ? [...q.options, ...(q.extra ?? []), ...(q.aliases ?? [])].map((title) => ({ title, artist: '' }))
+      : (s.phase === 'load' || s.phase === 'play') && round
         ? [
             { title: round.track.title, artist: round.track.artist },
             ...(round.second ? [{ title: round.second.title, artist: round.second.artist }] : []),
@@ -555,7 +581,7 @@ export class Room extends DurableObject<Env> {
     try {
       const error = await this.build().catch((e) => {
         console.error('build', e)
-        return 'Algo falhou ao sortear as músicas. Tente de novo.'
+        return 'Algo falhou ao preparar a partida. Tente de novo.'
       })
       if (error && this.s!.solo) this.tell(error)
       if (!error) await this.enter(0)
@@ -570,6 +596,16 @@ export class Room extends DurableObject<Env> {
     const s = this.s!
     const modeId = s.settings.mode
     const mode: Mode = MODES[modeId]
+    if (isQuiz(modeId)) {
+      const quizzes = drawQuiz(modeId, s.settings.rounds)
+      if (quizzes.length < s.settings.rounds) return 'Não há perguntas suficientes. Tente menos rodadas ou outro modo.'
+      s.quizzes = quizzes
+      s.rounds = []
+      s.spares = []
+      this.resetPlayers()
+      return null
+    }
+    s.quizzes = undefined
     if (!s.lists.length) return 'Coloque pelo menos uma playlist.'
     if (mode.rule === 'duel' && !this.here().every((p) => s.lists.some((l) => l.owner === p.n)))
       return 'No Duelo de gostos cada um coloca a própria playlist. Falta a de alguém.'
@@ -632,12 +668,17 @@ export class Room extends DurableObject<Env> {
     const order: Track[] = []
     for (let at = 0; at < count; at += 6) order.push(...shuffle(drawn.slice(at, Math.min(count, at + 6))))
     s.rounds = order.map((track, i) => this.deal(track, twists[i]!, pool, partner(track, seconds), new Set(order.slice(0, i))))
+    this.resetPlayers()
+    return null
+  }
+
+  private resetPlayers() {
+    const s = this.s!
     s.saboteur = null
     s.curse = null
     s.tries = 0
     this.preparing.clear()
     for (const p of s.players) Object.assign(p, { score: 0, streak: 0, hits: 0, lives: LIVES, outAt: null, ready: false, hints: s.settings.hints, pot: 0 })
-    return null
   }
 
   private deal(track: Track, twist: Twist, pool: Track[], second: Track | null = null, played = new Set<Track>()): Round {
@@ -751,6 +792,10 @@ export class Room extends DurableObject<Env> {
     s.phase = 'load'
     s.cur = i
     s.loaded = []
+    if (s.quizzes) {
+      await this.schedule(i === 0 ? 3200 : 650)
+      return this.commit()
+    }
     await this.schedule(LOAD_MS + 4000)
     const round = s.rounds[i]!
     const lyrics = round.twist.ask === 'lyrics'
@@ -900,17 +945,34 @@ export class Room extends DurableObject<Env> {
   private async maybeReveal(gone?: WebSocket) {
     const s = this.s!
     const round = s.rounds[s.cur]
-    if (s.phase !== 'play' || !round) return
+    const quiz = s.quizzes?.[s.cur]
+    if (s.phase !== 'play') return
     const playing = this.here(gone).filter((p) => p.outAt === null)
+    if (quiz) {
+      if (playing.length && playing.every((p) => quiz.results[p.n])) await this.reveal()
+      return
+    }
+    if (!round) return
     const won = MODES[s.settings.mode].rule === 'first' && Object.values(round.picks).some((p) => p.i === round.correct)
     if (won || (playing.length > 0 && playing.every((p) => round.picks[p.n]))) await this.reveal()
   }
 
   private async reveal() {
     const s = this.s!
+    s.phase = 'reveal'
+    const quiz = s.quizzes?.[s.cur]
+    if (quiz) {
+      for (const p of s.players) {
+        const result = quiz.results[p.n]
+        p.score += result?.points ?? 0
+        p.streak = result?.hit ? p.streak + 1 : 0
+        if (result?.hit) p.hits++
+      }
+      await this.schedule(s.settings.pause * 1000)
+      return this.commit()
+    }
     const round = s.rounds[s.cur]!
     const { rule } = MODES[s.settings.mode]
-    s.phase = 'reveal'
     const before = new Map(s.players.map((p) => [p.n, p.score]))
     const playing = s.players.filter((p) => p.outAt === null)
     const right = playing.filter((p) => round.picks[p.n]?.i === round.correct)
@@ -975,7 +1037,7 @@ export class Room extends DurableObject<Env> {
   private async advance() {
     const s = this.s!
     if (s.phase !== 'reveal') return
-    if (this.over() || s.cur + 1 >= s.rounds.length) await this.finish()
+    if (this.over() || s.cur + 1 >= (s.quizzes ?? s.rounds).length) await this.finish()
     else await this.enter(s.cur + 1)
   }
 
@@ -996,6 +1058,18 @@ export class Room extends DurableObject<Env> {
   private async tick() {
     const s = this.s!
     if (Date.now() < s.deadline - 50) return void (await this.ctx.storage.setAlarm(s.deadline))
+    const quiz = s.quizzes?.[s.cur]
+    if (quiz && (s.phase === 'load' || s.phase === 'play')) {
+      if (s.phase === 'load') {
+        beginQuiz(quiz)
+        s.phase = 'play'
+      }
+      const now = Date.now()
+      if (now >= quiz.endsAt) return this.reveal()
+      s.deadline = nextQuizEvent(quiz, now)
+      await this.ctx.storage.setAlarm(s.deadline)
+      return this.commit()
+    }
     if (s.phase === 'load') {
       const round = s.rounds[s.cur]
       if (round?.preview && Date.now() - round.previewAt < PREVIEW_MS) await this.go()
@@ -1061,6 +1135,7 @@ export class Room extends DurableObject<Env> {
     const s = this.s!
     const inRound = s.phase === 'load' || s.phase === 'play' || s.phase === 'reveal'
     const r = inRound ? s.rounds[s.cur] : undefined
+    const quiz = s.phase === 'play' || s.phase === 'reveal' ? s.quizzes?.[s.cur] : undefined
     const next = s.phase === 'reveal' ? s.rounds[s.cur + 1] : undefined
     return {
       code: s.code,
@@ -1077,14 +1152,16 @@ export class Room extends DurableObject<Env> {
         score: p.score,
         streak: p.streak,
         hits: p.hits,
-        answered: !!r?.picks[p.n],
+        answered: !!(r?.picks[p.n] || quiz?.results[p.n]),
         ready: p.ready,
         lives: p.lives,
         outAt: p.outAt,
         pot: p.pot ?? 0,
       })),
       lists: s.lists,
-      total: s.settings.mode === 'letras' ? Math.min(s.rounds.length, s.settings.rounds) : s.rounds.length,
+      total: s.settings.mode === 'letras' ? Math.min(s.rounds.length, s.settings.rounds) : (s.quizzes ?? s.rounds).length,
+      quiz: quiz && quizView(quiz, s.cur, me.n, s.phase === 'reveal', s.deadline),
+      review: s.phase === 'end' ? s.quizzes?.map(reviewQuiz) : undefined,
       round: r && (r.preview || r.verses)
         ? {
             i: s.cur,

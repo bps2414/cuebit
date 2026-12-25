@@ -1,3 +1,4 @@
+import type { QuizReview, QuizView } from './quiz.ts'
 import type { CurseId, ModeId, Twist } from './modes.ts'
 
 export interface ListSummary {
@@ -131,6 +132,8 @@ export interface Snapshot {
   players: PublicPlayer[]
   lists: PublicList[]
   total: number
+  quiz?: QuizView
+  review?: QuizReview[]
   round: PublicRound | null
   next: { preview: string; preview2: string | null } | null
   history: HistoryItem[] | null
@@ -164,7 +167,9 @@ export type ClientMsg =
   | { t: 'lobby' }
   | { t: 'agree'; on: boolean }
   | { t: 'next'; i: number }
-  | { t: 'again' }
+  | { t: 'again'; mode?: ModeId }
+  | { t: 'explore'; i: number; action: number }
+  | { t: 'solve'; i: number; choices: number[] }
   | { t: 'settings'; settings: Partial<Settings> }
   | { t: 'addList'; id: string }
   | { t: 'removeList'; id: string; owner: number }

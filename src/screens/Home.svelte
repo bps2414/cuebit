@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { MODES } from '../../shared/modes.ts'
+  import { categoryOf, isQuiz, MODES } from '../../shared/modes.ts'
   import {
     coverUrl,
     DEFAULT_SETTINGS,
@@ -21,6 +21,7 @@
   import ListTile from '../lib/ListTile.svelte'
   import ModePicker from '../lib/ModePicker.svelte'
   import SettingsPicker from '../lib/SettingsPicker.svelte'
+  import { topicOf } from '../lib/topics.ts'
   import * as store from '../lib/store.ts'
 
   let { go }: { go: (to: string, joined?: boolean) => void } = $props()
@@ -44,6 +45,8 @@
   const all = $derived([...mine, ...featured.filter((f) => !mine.some((m) => m.id === f.id))])
   const picked = $derived(all.filter((l) => chosen.includes(l.id)))
   const songs = $derived(picked.reduce((n, l) => n + l.total, 0))
+  const quiz = $derived(isQuiz(settings.mode))
+  const topic = $derived(topicOf(settings.mode))
   const soloOk = $derived(MODES[settings.mode].solo)
   const missed = $derived(mine.filter((l) => chosen.includes(l.id)).flatMap((l) => details[l.id]?.missed ?? []))
   const playable = $derived(picked.reduce((n, l) => n + (details[l.id] ?? l).ready, 0))
@@ -56,7 +59,7 @@
   })
   let turn = $state(0)
   let heroVisible = true
-  const cover = $derived(covers.length ? covers[turn % covers.length]! : null)
+  const cover = $derived(!quiz && covers.length ? covers[turn % covers.length]! : null)
 
   const blurHero = (url: string) => (canvas: HTMLCanvasElement) =>
     paintBlurred(canvas, url, { size: 64, blur: 6, fallbackSize: 10 })
@@ -75,8 +78,14 @@
     }
   }
 
+  let requested = false
+  $effect(() => {
+    if (quiz || requested) return
+    requested = true
+    void loadFeatured()
+  })
+
   onMount(() => {
-    loadFeatured()
     void findRoom()
     const timer = setInterval(() => {
       if (!document.hidden && heroVisible) turn++
@@ -111,6 +120,7 @@
 
   // Follow the matching of the player's own playlists until every song was looked up.
   $effect(() => {
+    if (quiz) return
     const ids = mine.filter((l) => chosen.includes(l.id)).map((l) => l.id)
     let timer = 0
     let live = true
@@ -158,6 +168,7 @@
     removed = null
   }
   function set(s: Partial<Settings>) {
+    error = ''
     settings = { ...settings, ...s }
     store.saveSettings(settings)
   }
@@ -165,12 +176,12 @@
   async function start(solo: boolean) {
     unlock()
     error = ''
-    if (solo && !picked.length) return void (error = 'Escolha pelo menos uma playlist.')
+    if (!quiz && solo && !picked.length) return void (error = 'Escolha pelo menos uma playlist.')
     if (!solo && !name.trim()) return
     busy = solo ? 'solo' : 'room'
     store.saveName(name.trim())
     try {
-      const { code } = await createRoom({ solo, pid: store.playerId, lists: picked.map((l) => l.id), settings, avoid: store.loadHeard() })
+      const { code } = await createRoom({ solo, pid: store.playerId, lists: quiz ? [] : picked.map((l) => l.id), settings, avoid: quiz ? [] : store.loadHeard() })
       go(`/s/${code}`, true)
     } catch (e) {
       error = (e as Error).message
@@ -199,10 +210,18 @@
   }
 </script>
 
-<Backdrop {cover} />
+<Backdrop {cover} hue={topic.hue} />
 
 {#snippet art()}
   <div class="covers" aria-hidden="true" {@attach watchHero}>
+      {#if quiz}
+        <svg class="poster" style:--hue={topic.hue} viewBox="0 0 400 230" preserveAspectRatio="xMidYMid slice">
+          {#each [160, 132, 104, 76] as radius}
+            <circle cx="245" cy="101" r={radius} fill="none" stroke="currentColor" stroke-width="1" opacity=".36" />
+          {/each}
+          <path d={topic.path} transform="translate(147 23) rotate(-12 85 85) scale(7)" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      {/if}
       {#key cover}
         {#if cover}
           <div class="cover-frame">
@@ -233,7 +252,7 @@
       <p>
         {#if open.solo}<b>Sua partida parou no meio.</b>
         {:else}<b>A sala {open.code} continua aberta.</b>
-          {open.players.length ? `${formatList(open.players)} ${open.players.length > 1 ? 'estão' : 'está'} lá.` : 'As playlists estão guardadas.'}{/if}
+          {open.players.length ? `${formatList(open.players)} ${open.players.length > 1 ? 'estão' : 'está'} lá.` : 'Entre para continuar.'}{/if}
       </p>
       <button class="btn main" onclick={comeBack}>{open.solo ? 'Continuar' : 'Voltar pra sala'}</button>
       <button
@@ -312,7 +331,7 @@
         <button class="btn main" disabled={!name.trim() || !!busy}>{busy ? 'Criando…' : 'Criar sala'}</button>
       </form>
     {:else}
-      {#if !desktop.current}{@render chosenLists()}{/if}
+      {#if !desktop.current && !quiz}{@render chosenLists()}{/if}
       <div class="go">
         <button class={['btn', { main: !soloOk }]} disabled={!!busy} onclick={askName}>
           <Icon name="people" />Criar sala
@@ -330,19 +349,19 @@
     <main>
       <div class="top">
         <h1>Cuebit</h1>
-        <p>Adivinhe as músicas da sua playlist pelo trecho.</p>
+        <p>Escolha o tema e descubra pelas pistas.</p>
         {@render joinForm()}
       </div>
       {@render comeBackTo()}
-      {@render playlists()}
       <ModePicker value={settings.mode} onpick={(mode) => set({ mode })} />
+      {#if !quiz}{@render playlists()}{/if}
     </main>
     <aside aria-label="Sua partida">
       <div class="setup">
         <div class="now">
           {@render art()}
           <h2>{MODES[settings.mode].name}</h2>
-          {@render chosenLists()}
+          {#if quiz}<p class="sum">{categoryOf(settings.mode)} · Sem playlist</p>{:else}{@render chosenLists()}{/if}
         </div>
         <SettingsPicker value={settings} onset={set} />
       </div>
@@ -355,13 +374,13 @@
       {@render art()}
       <div class="intro">
         <h1>Cuebit</h1>
-        <p>Coloque sua playlist do YouTube ou do Spotify e adivinhe as músicas pelo trecho. Sozinho ou contra quem acha que conhece mais.</p>
+        <p>Escolha o tema e adivinhe pelas pistas. Sozinho ou com a galera.</p>
       </div>
     </header>
     <main>
       {@render comeBackTo()}
-      {@render playlists()}
       <ModePicker value={settings.mode} onpick={(mode) => set({ mode })} />
+      {#if !quiz}{@render playlists()}{/if}
       <SettingsPicker value={settings} onset={set} />
       <section>
         <h2>Te passaram um código?</h2>
@@ -378,8 +397,14 @@
     display: flex;
     flex-direction: column;
     justify-content: flex-end;
-    min-height: min(62svh, 560px);
+    min-height: clamp(180px, 33svh, 330px);
     padding: 0 var(--pad) 28px;
+  }
+  .poster {
+    width: 100%;
+    height: 100%;
+    color: hsl(var(--hue) 85% 82%);
+    background: linear-gradient(130deg, hsl(var(--hue) 52% 22%), hsl(var(--hue) 65% 35%));
   }
   .covers {
     position: absolute;
@@ -438,7 +463,7 @@
   }
   h1 {
     margin-left: -0.05em;
-    font-size: clamp(4.5rem, 23vw, 6rem);
+    font-size: clamp(3.25rem, 17vw, 5rem);
     font-weight: 880;
     font-stretch: 108%;
     line-height: 0.95;
@@ -452,7 +477,7 @@
   }
   main {
     display: grid;
-    gap: 44px;
+    gap: 28px;
     padding: 12px var(--pad) 48px;
   }
   main h2 {

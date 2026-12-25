@@ -7,12 +7,14 @@
   import type { Game } from '../lib/game.svelte.ts'
   import Icon from '../lib/Icon.svelte'
   import { unlock } from '../lib/audio.ts'
-  import { updateRecord } from '../lib/store.ts'
+  import { suggestion, loadSettings, saveSettings, updateRecord } from '../lib/store.ts'
 
   let { game, snap, go, onback }: { game: Game; snap: Snapshot; go: (to: string) => void; onback?: () => void } = $props()
 
   const mode = $derived(MODES[snap.settings.mode])
   const history = $derived(snap.history ?? [])
+  const count = $derived(snap.review ? snap.review.length + ' rodadas' : songCount(history.length))
+  const suggested = $derived(suggestion(snap.settings.mode, snap.solo))
   const me = $derived(snap.players.find((p) => p.n === snap.me)!)
   const survived = (p: { outAt: number | null }) => (p.outAt === null ? Infinity : p.outAt)
   const ranking = $derived(
@@ -36,6 +38,13 @@
   onMount(() => {
     if (snap.solo) record = updateRecord(snap.settings, me.score)
   })
+
+  function tryMode() {
+    if (!suggested || busy) return
+    if (snap.solo) saveSettings({ ...loadSettings(), mode: suggested })
+    busy = true
+    game.send({ t: 'again', mode: suggested })
+  }
 
   /** How much each one knows of the others' playlists. */
   const taste = $derived.by(() => {
@@ -72,10 +81,10 @@
     <FitTitle text={title} />
     <p class="num">
       {#if snap.solo}
-        {me.hits} de {songCount(history.length)}.
+        {me.hits} de {count}.
         {#if me.score > record && me.score > 0}{record ? `Recorde novo, antes era ${formatNum(record)}.` : 'Primeiro recorde com essa configuração.'}
         {:else if record}Seu recorde é {formatNum(record)}.{/if}
-      {:else}{mode.name}, {songCount(history.length)}{/if}
+      {:else}{mode.name}, {count}{/if}
     </p>
     <div class="go">
       {#if onback}
@@ -93,6 +102,11 @@
       {/if}
       <button class="btn" onclick={() => go('/')}>Início</button>
     </div>
+    {#if !onback && suggested}
+      <button class="suggest" disabled={busy} onclick={tryMode}>
+        {snap.solo ? 'Experimentar' : 'Sugerir na sala'} <b>{MODES[suggested].name}</b> <Icon name="next" size={16} />
+      </button>
+    {/if}
   </header>
     {#if !snap.solo}
       <section>
@@ -130,6 +144,19 @@
 
   <main>
     <section>
+      {#if snap.review}
+        <h2>As respostas</h2>
+        <ol class="questions">
+          {#each snap.review as r, i}
+            <li>
+              <small>{i + 1}. {r.prompt}</small>
+              <b>{r.answer}</b>
+              <p>{r.explanation}</p>
+              <span class={{ hit: r.results[snap.me]?.hit }}>+{formatNum(r.results[snap.me]?.points ?? 0)} pts</span>
+            </li>
+          {/each}
+        </ol>
+      {:else}
       <h2>As músicas</h2>
       <ol class="songs">
         {#each history as h, i (i)}
@@ -150,11 +177,18 @@
           </li>
         {/each}
       </ol>
+      {/if}
     </section>
   </main>
 </div>
 
 <style>
+  .suggest { margin-top: 16px; min-height: 44px }
+  .suggest b { text-decoration: underline; text-underline-offset: 4px }
+  .questions li { display: grid; gap: 5px; padding: 16px 0; border-bottom: 1px solid var(--line) }
+  .questions b { font-size: 1.125rem }
+  .questions small, .questions p { color: var(--soft) }
+  .hit { color: var(--right) }
   .end {
     max-width: 1120px;
     margin: 0 auto;

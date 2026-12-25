@@ -14,6 +14,9 @@
   import type EndType from './End.svelte'
   import type LobbyType from './Lobby.svelte'
   import Round from './Round.svelte'
+  import Quiz from './Quiz.svelte'
+  import { isQuiz, MODES } from '../../shared/modes.ts'
+  import { topicOf } from '../lib/topics.ts'
 
   let { code, entered, go }: { code: string; entered: boolean; go: (to: string, joined?: boolean) => void } = $props()
 
@@ -35,7 +38,7 @@
   // While a song plays no album art is on screen, not even the playlist's own: it could be the answer.
   const guessing = $derived(!!snap && (snap.phase === 'load' || snap.phase === 'play'))
   const cover = $derived(
-    guessing
+    guessing || (snap && isQuiz(snap.settings.mode))
       ? null
       : snap?.round?.cover ??
       (snap?.phase === 'end' ? snap.history?.find((h) => h.picks[snap.me]?.i === h.correct)?.song.cover : null) ??
@@ -44,7 +47,7 @@
   )
 
   // Each phase is its own screen, so it opens from the top.
-  const screen = $derived(!snap ? 'gate' : snap.round ? `round ${snap.round.i}` : review ? 'review' : snap.phase)
+  const screen = $derived(!snap ? 'gate' : snap.quiz ? `quiz ${snap.quiz.i}` : snap.round ? `round ${snap.round.i}` : review ? 'review' : snap.phase)
   const inlineChat = $derived(desktop.current && !review && !!snap && !snap.solo && (snap.phase === 'lobby' || !!snap.round))
   const showFab = $derived(!!game && !!snap && !snap.solo && !inlineChat && (desktop.current || snap.phase === 'end' || review || (!snap.round && snap.phase !== 'lobby')))
   $effect(() => {
@@ -100,7 +103,7 @@
 
 <svelte:window onkeydown={roomKeys} />
 
-<Backdrop {cover} hue={roundHue(snap?.round?.i ?? 0)} />
+<Backdrop {cover} hue={snap && isQuiz(snap.settings.mode) ? topicOf(snap.settings.mode).hue : roundHue(snap?.round?.i ?? 0)} />
 
 {#if missing}
   <main class="gate">
@@ -147,6 +150,8 @@
     {#if LobbyComp}<LobbyComp {game} {snap} {go} onreview={game.lastEnd ? () => (review = true) : undefined} />{/if}
   {:else if snap.phase === 'end'}
     {#if EndComp}<EndComp {game} {snap} {go} />{/if}
+  {:else if snap.quiz}
+    {#key snap.quiz.i}<Quiz {game} {snap} {go} />{/key}
   {:else if snap.round}
     <Round {game} {snap} {go} />
   {:else}
@@ -161,6 +166,9 @@
             if (game) game.failed = ''
           }}>Tentar de novo</button
         >
+      {:else if isQuiz(snap.settings.mode)}
+        <h1>{MODES[snap.settings.mode].name}</h1>
+        <p aria-live="polite">{MODES[snap.settings.mode].text}</p>
       {:else}<p aria-live="polite">{snap.settings.mode === 'letras' ? 'Buscando as letras da playlist…' : snap.phase === 'load' ? 'Buscando o trecho…' : 'Sorteando as músicas…'}</p>{/if}
       <button class="btn" onclick={() => go('/')}>Voltar ao início</button>
     </main>

@@ -18,7 +18,7 @@ export interface Twist {
 export interface Mode {
   name: string
   text: string
-  group: (typeof GROUPS)[number]
+  group: string
   rule: Rule
   solo: boolean
   /** Always played on the hard level. */
@@ -28,13 +28,13 @@ export interface Mode {
   twist: Partial<Twist>
 }
 
-export const GROUPS = ['Sem pressa', 'Um contra o outro', 'Teste de ouvido'] as const
+export const GROUPS = ['Reconhecer a faixa', 'Testar o ouvido', 'Correr riscos', 'Jogar com a galera'] as const
 
-export const MODES = {
+const MUSIC = {
   banco: {
     name: 'Guarda ou arrisca',
     text: 'Cada acerto dobra o que está em risco. Guarde antes de errar, ou perde tudo que não guardou.',
-    group: 'Sem pressa',
+    group: 'Correr riscos',
     rule: 'bank',
     solo: true,
     calm: true,
@@ -43,7 +43,7 @@ export const MODES = {
   juntos: {
     name: 'Juntos',
     text: 'Vocês contra a playlist. Dá pra ver o palpite do outro, e se ninguém acertar o time perde uma vida.',
-    group: 'Sem pressa',
+    group: 'Jogar com a galera',
     rule: 'coop',
     solo: false,
     calm: true,
@@ -52,17 +52,17 @@ export const MODES = {
   mashup: {
     name: 'Duas de uma vez',
     text: 'Duas músicas tocam juntas. Marque quais são. Acertar só uma vale um pouco.',
-    group: 'Sem pressa',
+    group: 'Testar o ouvido',
     rule: 'race',
     solo: true,
     calm: true,
     twist: { ask: 'pair' },
   },
-  capas: { name: 'Qual é a capa?', text: 'Sem nomes, só as capas. Bom pra quem conhece a música de vista.', group: 'Sem pressa', rule: 'race', solo: true, calm: true, twist: { ask: 'cover' } },
+  capas: { name: 'Qual é a capa?', text: 'Sem nomes, só as capas. Bom pra quem conhece a música de vista.', group: 'Reconhecer a faixa', rule: 'race', solo: true, calm: true, twist: { ask: 'cover' } },
   aposta: {
     name: 'Tudo ou nada',
     text: 'Dobre ou triplique antes de responder. Se errar, perde pontos.',
-    group: 'Sem pressa',
+    group: 'Correr riscos',
     rule: 'bet',
     solo: true,
     calm: true,
@@ -71,27 +71,27 @@ export const MODES = {
   duelo: {
     name: 'Duelo de gostos',
     text: 'Cada um traz a sua playlist e entra com a mesma quantidade de músicas. Acertar as dos outros vale o dobro.',
-    group: 'Um contra o outro',
+    group: 'Jogar com a galera',
     rule: 'duel',
     solo: false,
     twist: {},
   },
-  assalto: { name: 'Assalto', text: 'Quem acerta rouba até 300 pontos de quem errou.', group: 'Um contra o outro', rule: 'steal', solo: false, calm: true, twist: {} },
+  assalto: { name: 'Assalto', text: 'Quem acerta rouba até 300 pontos de quem errou.', group: 'Jogar com a galera', rule: 'steal', solo: false, calm: true, twist: {} },
   sabotagem: {
     name: 'Sabotagem',
     text: 'Entre quem acertou, o que está mais atrás escolhe como os outros vão ouvir a próxima. Melhor com fone.',
-    group: 'Um contra o outro',
+    group: 'Jogar com a galera',
     rule: 'sabotage',
     solo: false,
     twist: {},
   },
-  sobrevivencia: { name: 'Sobrevivência', text: 'Três vidas. Errou ou travou, perde uma.', group: 'Um contra o outro', rule: 'lives', solo: true, twist: {} },
-  primeiro: { name: 'Primeiro leva', text: 'Só pontua quem acertar primeiro. Errou, ficou de fora da rodada.', group: 'Um contra o outro', rule: 'first', solo: false, twist: {} },
-  classico: { name: 'Clássico', text: 'Ouça e escolha a música certa.', group: 'Teste de ouvido', rule: 'race', solo: true, twist: {} },
+  sobrevivencia: { name: 'Sobrevivência', text: 'Três vidas. Errou ou travou, perde uma.', group: 'Correr riscos', rule: 'lives', solo: true, twist: {} },
+  primeiro: { name: 'Primeiro leva', text: 'Só pontua quem acertar primeiro. Errou, ficou de fora da rodada.', group: 'Jogar com a galera', rule: 'first', solo: false, twist: {} },
+  classico: { name: 'Clássico', text: 'Ouça e escolha a música certa.', group: 'Reconhecer a faixa', rule: 'race', solo: true, twist: {} },
   letras: {
     name: 'Qual é a letra?',
     text: 'O Cuebit busca as letras da playlist. Leia os versos e escolha a música. O som só entra na resposta.',
-    group: 'Teste de ouvido',
+    group: 'Reconhecer a faixa',
     rule: 'race',
     solo: true,
     twist: { ask: 'lyrics' },
@@ -99,29 +99,46 @@ export const MODES = {
   foco: {
     name: 'Fora de foco',
     text: 'O som começa abafado e as capas borradas. Tudo vai ficando nítido junto.',
-    group: 'Teste de ouvido',
+    group: 'Testar o ouvido',
     rule: 'race',
     solo: true,
     twist: { muffle: 'open' },
   },
-  tiktok: { name: 'Versão TikTok', text: 'A música vem acelerada ou lentinha.', group: 'Teste de ouvido', rule: 'race', solo: true, twist: { rate: 1.3 } },
-  relampago: { name: 'Relâmpago', text: 'Toca só 2 segundos. Pegou, pegou.', group: 'Teste de ouvido', rule: 'race', solo: true, twist: { clip: 2 } },
-  contrario: { name: 'Ao contrário', text: 'A música toca de trás pra frente.', group: 'Teste de ouvido', rule: 'race', solo: true, twist: { reverse: true } },
-  artista: { name: 'Quem canta?', text: 'Esqueça o nome. Diga de quem é a voz.', group: 'Teste de ouvido', rule: 'race', solo: true, twist: { ask: 'artist' } },
-  digitar: { name: 'Sem opções', text: 'Nada de múltipla escolha: escreva o nome da música.', group: 'Teste de ouvido', rule: 'race', solo: true, twist: { ask: 'type' } },
+  tiktok: { name: 'Versão TikTok', text: 'A música vem acelerada ou lentinha.', group: 'Testar o ouvido', rule: 'race', solo: true, twist: { rate: 1.3 } },
+  relampago: { name: 'Relâmpago', text: 'Toca só 2 segundos. Pegou, pegou.', group: 'Testar o ouvido', rule: 'race', solo: true, twist: { clip: 2 } },
+  contrario: { name: 'Ao contrário', text: 'A música toca de trás pra frente.', group: 'Testar o ouvido', rule: 'race', solo: true, twist: { reverse: true } },
+  artista: { name: 'Quem canta?', text: 'Esqueça o nome. Diga de quem é a voz.', group: 'Reconhecer a faixa', rule: 'race', solo: true, twist: { ask: 'artist' } },
+  digitar: { name: 'Sem opções', text: 'Nada de múltipla escolha: escreva o nome da música.', group: 'Reconhecer a faixa', rule: 'race', solo: true, twist: { ask: 'type' } },
   pesadelo: {
     name: 'Pesadelo',
     text: 'Difícil de propósito: som distorcido, poucos segundos, seis opções e nenhuma capa pra ajudar.',
-    group: 'Teste de ouvido',
+    group: 'Testar o ouvido',
     rule: 'race',
     solo: true,
     hard: true,
     twist: {},
   },
-  caos: { name: 'Caos', text: 'Cada rodada sorteia uma regra diferente.', group: 'Teste de ouvido', rule: 'race', solo: true, twist: {} },
+  caos: { name: 'Caos', text: 'Cada rodada sorteia uma regra diferente.', group: 'Correr riscos', rule: 'race', solo: true, twist: {} },
 } satisfies Record<string, Mode>
 
+function quiz(category: string, name: string, text: string, group: string) {
+  return { category, name, text, group, solo: true, calm: true, rule: 'race', twist: {} } as const
+}
+
+export const QUIZZES = {
+  elenco: quiz('Séries', 'Elenco cruzado', 'Quem trabalhou junto? Descubra a série pelos nomes do elenco.', 'Reconhecer a série'),
+  temporadas: quiz('Séries', 'Raio-X de temporadas', 'Descubra a série pelo tamanho da maratona e pelas pistas que aparecem.', 'Reconhecer a série'),
+  capaserie: quiz('Séries', 'Capa de qual temporada?', 'Associe a capa ilustrada à temporada certa.', 'Conhecer os detalhes'),
+  intruso: quiz('Séries', 'Intruso no elenco', 'Encontre o único nome que não faz parte do elenco.', 'Conhecer os detalhes'),
+  maratona: quiz('Séries', 'Vale uma maratona?', 'Compare estreias e episódios. Preste atenção ao critério da vez.', 'Conhecer os detalhes'),
+  cenario: quiz('Séries', 'Onde a turma se encontra?', 'Três detalhes de um cenário entregam a série.', 'Reconhecer a série'),
+} satisfies Record<string, Mode & { category: string }>
+
+export const MODES = { ...MUSIC, ...QUIZZES }
 export type ModeId = keyof typeof MODES
+export type QuizId = keyof typeof QUIZZES
+export const isQuiz = (id: ModeId): id is QuizId => Object.hasOwn(QUIZZES, id)
+export const categoryOf = (id: ModeId): string => isQuiz(id) ? QUIZZES[id].category : 'Música'
 export const MODE_IDS = Object.keys(MODES) as ModeId[]
 export const LIVES = 3
 

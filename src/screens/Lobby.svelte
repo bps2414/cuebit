@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte'
+  import { tick } from 'svelte'
   import { renderSVG } from 'uqr'
   import { coverUrl, listLink, songCount, type ListSummary, type Snapshot } from '../../shared/types.ts'
-  import { MODES } from '../../shared/modes.ts'
+  import { isQuiz, MODES } from '../../shared/modes.ts'
   import AddList from '../lib/AddList.svelte'
   import { getFeatured, listName } from '../lib/api.ts'
   import Chat from '../lib/Chat.svelte'
@@ -30,7 +30,13 @@
       shelfState = 'failed'
     }
   }
-  onMount(loadShelf)
+  const quiz = $derived(isQuiz(snap.settings.mode))
+  let requested = false
+  $effect(() => {
+    if (quiz || requested) return
+    requested = true
+    void loadShelf()
+  })
 
   const link = $derived(`${location.origin}/s/${snap.code}`)
   const qr = $derived(renderSVG(link, { border: 1, whiteColor: 'transparent', blackColor: '#100e14' }))
@@ -46,7 +52,7 @@
   const block = $derived(
     here.length < 2
       ? 'Mande o código pra alguém entrar.'
-      : !snap.lists.length
+      : !quiz && !snap.lists.length
         ? 'Falta colocar uma playlist.'
         : MODES[snap.settings.mode].rule === 'duel' && missing.length
           ? `No Duelo de gostos cada um coloca a sua. Falta a de ${names(missing)}.`
@@ -89,7 +95,7 @@
   <div class="invite">
     <div>
       <h1 aria-label="Código da sala: {snap.code.split('').join(' ')}">{snap.code}</h1>
-      <p>Quem tiver o código ou o link entra e coloca a própria playlist.</p>
+      <p>Compartilhe o código ou o link para chamar a galera.</p>
       <button class="btn main" onclick={share}><Icon name="share" size={20} />{copied ? 'Link copiado' : 'Mandar o link'}</button>
       {#if onreview}<button class="btn" onclick={onreview}>Ver último resultado</button>{/if}
     </div>
@@ -98,7 +104,7 @@
 {/snippet}
 {#snippet everyone()}
   <section>
-    <h2>O gosto de cada um</h2>
+    <h2>{quiz ? 'Na sala' : 'O gosto de cada um'}</h2>
     <ul class="people">
       {#each people as p (p.n)}
         {const lists = $derived(snap.lists.filter((l) => l.owner === p.n))}
@@ -109,6 +115,7 @@
               {#if !p.on}saiu{:else if p.ready}<Icon name="check" size={18} /> pronto{:else}escolhendo{/if}
             </span>
           </div>
+          {#if !quiz}
           {#each lists as l (l.id)}
             <div class="list">
               <span class="strip" aria-hidden="true">
@@ -124,6 +131,7 @@
           {:else}
             <p class="none">{p.n === snap.me ? 'Coloque a sua aqui embaixo.' : 'Ainda sem playlist.'}</p>
           {/each}
+          {/if}
         </li>
       {/each}
     </ul>
@@ -149,7 +157,7 @@
       {#if block}{block}
       {:else if me.ready}{waiting.length ? `Falta ${names(waiting)} ${waiting.length > 1 ? 'concordarem' : 'concordar'}.` : 'Começando…'}
       {:else if waiting.length < here.length - 1}{names(here.filter((p) => p.ready).map((p) => p.name))} já {here.filter((p) => p.ready).length > 1 ? 'concordaram' : 'concordou'}. E você?
-      {:else}Começa quando todo mundo concordar com as playlists e o modo.{/if}
+      {:else}Começa quando todo mundo concordar.{/if}
     </p>
     <button class={['btn', { main: !me.ready }]} disabled={!!block && !me.ready} onclick={() => game.send({ t: 'agree', on: !me.ready })}>
       {#if me.ready}Mudei de ideia{:else}<Icon name="check" size={20} />Concordo, vamos{/if}
@@ -162,10 +170,10 @@
     <main>
       <div class="top">
         <button class="icon-btn" onclick={() => go('/')} aria-label="Sair da sala"><Icon name="back" /></button>
-        <p>Coloque a sua playlist e combinem o modo. Tudo que alguém muda aparece pra todos.</p>
+        <p>Combinem a categoria e o modo. Tudo que alguém muda aparece pra todos.</p>
       </div>
-      {@render playlists()}
-      <ModePicker value={snap.settings.mode} onpick={(mode) => game.send({ t: 'settings', settings: { mode } })} />
+      <ModePicker room value={snap.settings.mode} onpick={(mode) => game.send({ t: 'settings', settings: { mode } })} />
+      {#if !quiz}{@render playlists()}{/if}
       <SettingsPicker value={snap.settings} room onset={(settings) => game.send({ t: 'settings', settings })} />
     </main>
     <aside aria-label="Sala">
@@ -205,8 +213,8 @@
     </header>
     <main>
       {@render everyone()}
-      {@render playlists()}
-      <ModePicker value={snap.settings.mode} onpick={(mode) => game.send({ t: 'settings', settings: { mode } })} />
+      <ModePicker room value={snap.settings.mode} onpick={(mode) => game.send({ t: 'settings', settings: { mode } })} />
+      {#if !quiz}{@render playlists()}{/if}
       <SettingsPicker value={snap.settings} room onset={(settings) => game.send({ t: 'settings', settings })} />
     </main>
     {@render dock()}

@@ -1,7 +1,7 @@
 import type { Twist } from '../../shared/modes.ts'
 import type { ChatMessage, ClientMsg, ServerMsg, Snapshot } from '../../shared/types.ts'
 import * as audio from './audio.ts'
-import { addHeard, loadHeard, playerId } from './store.ts'
+import { addHeard, loadHeard, playerId, rememberMode } from './store.ts'
 
 /** Mirrors a room: the server owns the rules, this keeps the snapshot, the clock and the music in step. */
 export class Game {
@@ -195,7 +195,7 @@ export class Game {
       if (this.chat.some((x) => x.id === m.id)) return
       this.chat = [...this.chat, m].slice(-80)
       const mine = m.n === this.snap?.me
-      if (m.censored && mine) this.say('Nome de música ou artista censurado durante a rodada.')
+      if (m.censored && mine) this.say('Possível resposta ocultada durante a rodada.')
       if (!this.chatVisible && !mine && m.kind !== 'sys') {
         this.chatUnread++
         this.chatPeek = m
@@ -220,7 +220,8 @@ export class Game {
     const s = msg.s
     this.now = Date.now() + this.offset
     this.snap = s
-    if (s.round) this.failed = ''
+    if (s.round || s.quiz) this.failed = ''
+    if (s.phase === 'play' && before?.phase !== 'play' && (s.quiz ?? s.round)?.i === 0) rememberMode(s.settings.mode)
     if (s.phase === 'end') {
       this.lastEnd = s
       if (before?.phase !== 'end') this.chatOpen = false
@@ -228,7 +229,7 @@ export class Game {
     const outAt = s.players.find((p) => p.n === s.me)?.outAt ?? null
     if (s.phase === 'reveal' && before?.phase === 'play' && this.hears(s) && (outAt === null || outAt === s.round?.i)) {
       const a = s.round?.answer
-      if (a && (a.picks[s.me]?.i === a.correct || (a.gains[s.me] ?? 0) > 0)) audio.sounds.right()
+      if (s.quiz?.answer?.results[s.me]?.hit || (a && (a.picks[s.me]?.i === a.correct || (a.gains[s.me] ?? 0) > 0))) audio.sounds.right()
       else audio.sounds.wrong()
     }
     if (s.phase === 'reveal' && before?.phase !== 'reveal' && s.round?.answer) {
@@ -309,7 +310,7 @@ export class Game {
     this.tickTimer = 0
     if (this.dead) return
     const s = this.snap
-    const r = s?.round
+    const r = s?.round ?? s?.quiz
     if (!s || !r || s.phase !== 'play') {
       this.lastSecond = 0
       return
