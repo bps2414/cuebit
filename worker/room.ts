@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers'
-import { beginQuiz, drawQuiz, explore, nextQuizEvent, quizView, reviewQuiz, solve, type QuizRound } from './quiz/index.ts'
+import { beginQuiz, deal, drawQuiz, explore, nextQuizEvent, quizView, reviewQuiz, sceneKey, solve, type QuizRound } from './quiz/index.ts'
+import { drawScenes } from './quiz/scenes.ts'
 import { categoryOf, isQuiz, CURSE_IDS, CURSES, LIVES, MODE_IDS, MODES, twistsFor, type Ask, type CurseId, type Mode, type Twist } from '../shared/modes.ts'
 import { shuffle } from '../shared/random.ts'
 import {
@@ -270,6 +271,13 @@ export class Room extends DurableObject<Env> {
       known: pid === s.creator || s.players.some((p) => p.pid === pid),
       players: this.here().filter((p) => p.pid !== pid).map((p) => p.name),
     }
+  }
+
+  scene(token: string): string | null {
+    const s = this.s
+    const quiz = s?.quizzes?.[s.cur]
+    if (!s || !quiz || (s.phase !== 'load' && s.phase !== 'play' && s.phase !== 'reveal')) return null
+    return sceneKey(quiz, token, s.phase)
   }
 
   async fetch(req: Request): Promise<Response> {
@@ -591,13 +599,22 @@ export class Room extends DurableObject<Env> {
     }
   }
 
+  private async drawScenes(): Promise<QuizRound[]> {
+    const s = this.s!
+    const drawn = await drawScenes(this.env.SCENES, s.code, s.settings.rounds, s.avoid)
+    if (drawn.length < s.settings.rounds) return []
+    const ids = drawn.map((d) => d.id)
+    s.avoid = [...s.avoid.filter((id) => !ids.includes(id)), ...ids].slice(-400 * MAX_PLAYERS)
+    return drawn.map(({ question, files }) => ({ ...deal(question), files }))
+  }
+
   /** Draws the whole game up front: tracks, twists and options. */
   private async build(): Promise<string | null> {
     const s = this.s!
     const modeId = s.settings.mode
     const mode: Mode = MODES[modeId]
     if (isQuiz(modeId)) {
-      const quizzes = drawQuiz(modeId, s.settings.rounds)
+      const quizzes = modeId === 'cena' ? await this.drawScenes() : drawQuiz(modeId, s.settings.rounds)
       if (quizzes.length < s.settings.rounds) return 'Não há perguntas suficientes. Tente menos rodadas ou outro modo.'
       s.quizzes = quizzes
       s.rounds = []
@@ -793,7 +810,8 @@ export class Room extends DurableObject<Env> {
     s.cur = i
     s.loaded = []
     if (s.quizzes) {
-      await this.schedule(i === 0 ? 3200 : 650)
+      // Scenes wait for everybody's download, as clips do. The others have nothing to load.
+      await this.schedule(s.quizzes[i]!.files ? LOAD_MS : i === 0 ? 3200 : 650)
       return this.commit()
     }
     await this.schedule(LOAD_MS + 4000)
@@ -857,9 +875,13 @@ export class Room extends DurableObject<Env> {
 
   private async maybeGo(gone?: WebSocket) {
     const s = this.s!
-    if (s.phase !== 'load' || !s.rounds[s.cur]?.preview) return
+    const scenes = !!s.quizzes?.[s.cur]?.files
+    if (s.phase !== 'load' || !(scenes || s.rounds[s.cur]?.preview)) return
     const here = this.here(gone)
-    if (here.length && here.every((p) => s.loaded.includes(p.n))) await this.go()
+    if (!here.length || !here.every((p) => s.loaded.includes(p.n))) return
+    if (!scenes) return this.go()
+    // The first round leaves time to read what the mode is about.
+    await this.schedule(Math.min(s.deadline - Date.now(), s.cur === 0 ? 2500 : 300))
   }
 
   private async go() {
@@ -1161,6 +1183,7 @@ export class Room extends DurableObject<Env> {
       lists: s.lists,
       total: s.settings.mode === 'letras' ? Math.min(s.rounds.length, s.settings.rounds) : (s.quizzes ?? s.rounds).length,
       quiz: quiz && quizView(quiz, s.cur, me.n, s.phase === 'reveal', s.deadline),
+      scene: s.phase === 'load' && s.quizzes?.[s.cur]?.files ? { i: s.cur, media: s.quizzes[s.cur]!.question.clues[0]!.media! } : undefined,
       review: s.phase === 'end' ? s.quizzes?.map(reviewQuiz) : undefined,
       round: r && (r.preview || r.verses)
         ? {

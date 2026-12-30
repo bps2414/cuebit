@@ -6,7 +6,7 @@ import { anime } from './anime.ts'
 import { filmes } from './filmes.ts'
 import { series } from './series.ts'
 
-const bank: Record<QuizId, Question[]> = { ...jogos, ...anime, ...filmes, ...series }
+const bank: Record<Exclude<QuizId, 'cena'>, Question[]> = { ...jogos, ...anime, ...filmes, ...series }
 
 export interface QuizRound {
   question: Question
@@ -14,9 +14,11 @@ export interface QuizRound {
   endsAt: number
   opened: Record<number, number[]>
   results: Record<number, Result>
+  /** Where the files of each clue really are. Never leaves the server. */
+  files?: { token: string; key: string }[]
 }
 
-function deal(q: Question): QuizRound {
+export function deal(q: Question): QuizRound {
   const order = shuffle(q.options.map((_, i) => i))
   const extra = q.extra && shuffle(q.extra.map((_, i) => i))
   return {
@@ -31,7 +33,7 @@ function deal(q: Question): QuizRound {
   }
 }
 
-export function drawQuiz(id: QuizId, count: number) {
+export function drawQuiz(id: keyof typeof bank, count: number) {
   return shuffle(bank[id]).slice(0, count).map(deal)
 }
 
@@ -43,6 +45,13 @@ export function beginQuiz(r: QuizRound) {
 
 function step(r: QuizRound, now: number) {
   return Math.max(0, Math.min(2, Math.floor((now - r.startAt) / 5000)))
+}
+
+/** The file behind a scene address, only once its clue is out. */
+export function sceneKey(r: QuizRound, token: string, phase: 'load' | 'play' | 'reveal') {
+  const at = r.files?.findIndex((f) => f.token === token) ?? -1
+  const open = phase === 'reveal' ? 2 : phase === 'load' ? 0 : step(r, Date.now())
+  return at >= 0 && at <= open ? r.files![at]!.key : null
 }
 
 export function nextQuizEvent(r: QuizRound, now: number) {
@@ -99,7 +108,7 @@ export function quizView(r: QuizRound, i: number, me: number, reveal: boolean, u
   if (!reveal && q.kind === 'explore') clues = opened.map((index) => q.clues[index]!)
   // Only send the latest illustration, never the unrevealed artwork or another player's investigation.
   if (q.kind === 'steps') {
-    const latest = clues.findLastIndex((c) => c.svg)
+    const latest = clues.findLastIndex((c) => c.svg || c.media)
     clues = clues.map((c, index) => index === latest ? c : { text: c.text })
   }
   return {

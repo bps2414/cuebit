@@ -1,7 +1,14 @@
 export type QuizKind = 'fixed' | 'steps' | 'explore' | 'order' | 'match' | 'pair' | 'intruder' | 'manual'
 
+/** A file served by the Worker under an address that says nothing about the answer. */
+export interface Media {
+  kind: 'image' | 'video'
+  url: string
+}
+
 export interface Clue {
   text: string
+  media?: Media
   /** Standalone original SVG. Render only as an image. */
   svg?: string
 }

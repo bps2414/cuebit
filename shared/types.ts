@@ -1,4 +1,4 @@
-import type { QuizReview, QuizView } from './quiz.ts'
+import type { Media, QuizReview, QuizView } from './quiz.ts'
 import type { CurseId, ModeId, Twist } from './modes.ts'
 
 export interface ListSummary {
@@ -133,6 +133,8 @@ export interface Snapshot {
   lists: PublicList[]
   total: number
   quiz?: QuizView
+  /** While a round of scenes loads: what to have ready before the clock starts. */
+  scene?: { i: number; media: Media }
   review?: QuizReview[]
   round: PublicRound | null
   next: { preview: string; preview2: string | null } | null

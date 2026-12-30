@@ -5,6 +5,7 @@
   import { formatNum } from '../lib/format.ts'
   import type { Game } from '../lib/game.svelte.ts'
   import Icon from '../lib/Icon.svelte'
+  import Scene from '../lib/Scene.svelte'
   import { topicOf } from '../lib/topics.ts'
 
   let { game, snap, go }: { game: Game; snap: Snapshot; go: (to: string) => void } = $props()
@@ -18,6 +19,7 @@
   const canPlay = $derived(!r.answer && !r.mine && remaining > 0 && game.status === 'open')
   const exploring = $derived(r.kind === 'explore')
   const image = $derived(r.clues.findLast((c) => c.svg))
+  const scene = $derived(r.clues.findLast((c) => c.media))
   const online = $derived(snap.players.filter((p) => p.on))
   let picked = $state.raw<number[]>([])
   let zoom = $state<HTMLDialogElement>()
@@ -78,8 +80,10 @@
         <img class="art" src={src(r.images[r.answer.correct[0]!]!)} alt={r.options[r.answer.correct[0]!]!} />
       {:else if image?.svg}
         <img class="art" src={src(image.svg)} alt={image.text} />
+      {:else if scene?.media}
+        <Scene media={scene.media} alt={scene.text} />
       {/if}
-      <p>{r.answer.explanation}</p>
+      {#if r.answer.explanation}<p>{r.answer.explanation}</p>{/if}
       {#if result && !result.hit}<small>Seu palpite foi {solution(r, result.choices)}.</small>{/if}
       {#if snap.solo || snap.host === snap.me}
         <button class="btn main" onclick={() => game.send({ t: 'next', i: r.i })}>
@@ -95,6 +99,7 @@
     </div>
     <section class="stage">
       <h1>{r.prompt}</h1>
+      {#if scene?.media}<Scene media={scene.media} alt={scene.text} />{/if}
       {#if image?.svg}
         <button class="picture" aria-label="Ampliar ilustração" onclick={() => enlarge(null)}>
           <img class="art" src={src(image.svg)} alt={image.text} />
@@ -104,9 +109,9 @@
         {#if mode === 'emojis'}
           <p class="symbols" role="img" aria-label={r.clues[1]?.text}>{r.clues[0]?.text}</p>
         {:else}
-        {#each r.clues as clue, i}
+        {#each scene ? [scene] : r.clues as clue, i}
           {#if clue.text}
-            <p class={{ compact: !!image, previous: r.kind === 'steps' && i < r.clues.length - 1 }}>
+            <p class={{ compact: !!image || !!scene, previous: r.kind === 'steps' && !scene && i < r.clues.length - 1 }}>
               {#if exploring}<b>{r.actions![r.opened[i]!]}</b> · {/if}{clue.text}
             </p>
           {/if}

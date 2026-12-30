@@ -1,6 +1,7 @@
 import type { Twist } from '../../shared/modes.ts'
 import type { ChatMessage, ClientMsg, ServerMsg, Snapshot } from '../../shared/types.ts'
 import * as audio from './audio.ts'
+import { dropScenes, loadScene } from './scenes.ts'
 import { addHeard, loadHeard, playerId, rememberMode } from './store.ts'
 
 /** Mirrors a room: the server owns the rules, this keeps the snapshot, the clock and the music in step. */
@@ -244,6 +245,7 @@ export class Game {
     }
     this.scheduleTick()
     this.syncMusic()
+    this.syncScene()
   }
 
   /** Server time right now, for animations that run on their own. */
@@ -298,6 +300,15 @@ export class Game {
     }
   }
 
+  private syncScene() {
+    const next = this.snap?.scene
+    if (!next || this.readied === next.media.url) return
+    this.readied = next.media.url
+    dropScenes()
+    // Whoever cannot load it stays quiet: the room moves on by itself after a few seconds.
+    loadScene(next.media.url).then(() => this.send({ t: 'ready', i: next.i }), () => {})
+  }
+
   private async listen(key: string, urls: string[], twist: Twist | null, start: number, elapsed: () => number, span: number, tries = 0) {
     if ((await audio.play(urls, twist, start, elapsed, span)) || this.playing !== key || this.dead) return
     this.say(tries < 4 ? 'O trecho não carregou. Tentando de novo…' : 'Esse trecho não carregou no seu aparelho.')
@@ -347,6 +358,7 @@ export class Game {
     document.removeEventListener('visibilitychange', this.wake)
     window.removeEventListener('online', this.wake)
     this.offAudio()
+    dropScenes()
     audio.stop()
     audio.keep([])
     this.ws?.close(1000)

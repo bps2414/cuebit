@@ -150,6 +150,7 @@ export const QUIZZES = {
   frames: quiz('Filmes', 'Que filme é esse?', 'Reconheça o filme por uma cena ilustrada que ganha detalhes a cada pista.', 'Olhar de cinema'),
   cartaz: quiz('Filmes', 'Da cena ao cartaz', 'Compare a cena com quatro cartazes ilustrados sem título e escolha o par.', 'Olhar de cinema'),
   focoFilme: quiz('Filmes', 'Cartaz em foco', 'Veja uma arte de cartaz ganhar forma e adivinhe o filme.', 'Olhar de cinema'),
+  cena: quiz('Filmes', 'Que cena é essa?', 'Um quadro parado, depois a cena em movimento. Diga de que filme ou série ela veio.', 'Olhar de cinema'),
   montagem: quiz('Filmes', 'Montagem', 'Ligue três pistas, da época à história, e descubra o filme.', 'Decifrar pistas'),
   emojis: quiz('Filmes', 'Cinema em emojis', 'Traduza a sequência de emojis em um título de cinema.', 'Decifrar pistas'),
   estreia: quiz('Filmes', 'Ordem de estreia', 'Organize os filmes do mais antigo ao mais recente.', 'Por trás das câmeras'),

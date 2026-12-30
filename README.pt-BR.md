@@ -45,6 +45,7 @@ O site roda no Cloudflare Pages e a API num Worker com Durable Objects, os dois 
 ```sh
 pnpm exec wrangler login
 pnpm exec wrangler pages project create <nome> --production-branch main --force   # uma vez; sem --force o wrangler cria um Worker
+pnpm exec wrangler r2 bucket create cuebit-scenes   # uma vez, pros vídeos do modo de cenas
 pnpm run deploy
 ```
 
@@ -55,6 +56,7 @@ Se o seu login tem mais de uma conta na Cloudflare, coloque `CLOUDFLARE_ACCOUNT_
 | Quero | Comece por |
 |---|---|
 | adicionar séries, filmes ou outra mídia | [docs/adding-media.md](docs/adding-media.md) (em inglês) |
+| colocar cenas de filmes e séries | [docs/scenes.md](docs/scenes.md) (em inglês) |
 | criar ou ajustar um modo | `shared/modes.ts` |
 | ler playlists de outro site | `worker/sources/` |
 | trocar as playlists da tela inicial | `shared/featured.ts` |

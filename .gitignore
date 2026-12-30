@@ -5,3 +5,6 @@ dist
 worker/worker-configuration.d.ts
 .env
 .dev.vars
+
+# Clips are not ours to redistribute.
+/scenes

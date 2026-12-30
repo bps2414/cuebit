@@ -8,6 +8,7 @@
     "dev:web": "vite",
     "types": "wrangler types worker/worker-configuration.d.ts",
     "check": "svelte-check --tsconfig ./tsconfig.json && tsc -p worker/tsconfig.json",
+    "scenes": "node scripts/scenes.mjs",
     "build": "vite build",
     "deploy": "vite build && wrangler deploy && wrangler pages deploy --cwd pages --branch main"
   },
