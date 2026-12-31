@@ -1,5 +1,5 @@
 /**
- * Turns the videos and pictures listed in scenes/list.json into the pack the "cena" and "jogo" modes play, and uploads it.
+ * Turns the videos and pictures listed in scenes/list.json into the pack the "cena", "emojis" and "jogo" modes play, and uploads it.
  *
  *   pnpm run scenes            to the simulated bucket that `pnpm run dev:api` uses
  *   pnpm run scenes --remote   to the real one, for everybody who opens the site
@@ -10,7 +10,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSyn
 import { availableParallelism } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { canFetchFilms, fetchShot, fetchStills } from './stills.mjs'
+import { canFetchFilms, fetchPoster, fetchShot, fetchStills } from './stills.mjs'
 
 const run = promisify(execFile)
 const DIR = 'scenes'
@@ -59,6 +59,10 @@ for (const s of list) {
   if (!Number.isFinite(start) || start < 0) problems.push(`${name}: "start" deve ser como 12 ou "1:02"`)
   if (!s.title || !Array.isArray(s.wrong) || new Set([s.title, ...s.wrong]).size !== 4 || s.wrong.length !== 3)
     problems.push(`${name}: precisa de "title" e de três alternativas diferentes em "wrong"`)
+  // Windows draws flags as two letters.
+  const drawable = (e) => typeof e === 'string' && /^\p{RGI_Emoji}+$/v.test(e) && !/\p{Regional_Indicator}/u.test(e)
+  if (s.emojis && !(Array.isArray(s.emojis) && s.emojis.length === 3 && s.emojis.every(drawable)))
+    problems.push(`${name}: "emojis" precisa de três textos só com emojis, sem bandeiras de países`)
   if (s.shot) {
     const inside = (n) => Number.isFinite(n) && n >= 0 && n <= 100
     if (!/^\w+$/.test(s.shot) || !Array.isArray(s.focus) || s.focus.length !== 2 || !s.focus.every(inside))
@@ -109,6 +113,17 @@ async function crops(s) {
   }
 }
 
+/** Without one, the reveal shows the last picture. */
+async function poster(s) {
+  const file = await fetchPoster(s, join(DIR, '.stills', s.imdb)).catch((e) => console.log(`${s.title}: sem cartaz, ${e.message}`))
+  if (!file) return
+  const to = join(OUT, s.id, 'poster.jpg')
+  if (s.episodes) await run('ffmpeg', ['-v', 'error', '-y', '-i', file, '-map_metadata', '-1', '-vf', "scale='min(500,iw)':-2", '-frames:v', '1', '-q:v', '4', to])
+  else copyFileSync(file, to)
+  s.parts.push('poster.jpg')
+  s.poster = true
+}
+
 async function cut(s) {
   const { file, start } = s
   const id = (s.id = idOf([file], `${start} ${CLUES} ${MAX}`))
@@ -134,7 +149,7 @@ async function cut(s) {
 try {
   let done = 0
   const make = async (s, how) => {
-    await how(s).catch((e) => {
+    await how(s).then(() => s.emojis && s.imdb && poster(s)).catch((e) => {
       throw e.code === 'ENOENT' ? e : new Error(`${s.title}: ${e.message}`)
     })
     console.log(`[${++done}/${scenes.length}] ${s.title}`)
@@ -153,7 +168,7 @@ try {
   stop(e.code === 'ENOENT' ? 'Instale o ffmpeg: https://ffmpeg.org/download.html' : `Parou aqui: ${e.message}`)
 }
 
-const pack = scenes.map(({ id, title, wrong, shot, video, length, explanation, aliases }) => ({ id, title, wrong, game: shot ? true : undefined, stills: !video, length, explanation, aliases }))
+const pack = scenes.map(({ id, title, wrong, shot, video, length, explanation, aliases, emojis, poster }) => ({ id, title, wrong, game: shot ? true : undefined, stills: !video, length, explanation, aliases, emojis, poster }))
 writeFileSync(join(OUT, 'pack.json'), JSON.stringify(pack))
 
 function upload(entries) {

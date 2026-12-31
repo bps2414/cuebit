@@ -132,6 +132,16 @@ export const QUIZZES = {
     calm: true,
     twist: {},
   },
+  emojis: {
+    category: 'Filmes e séries',
+    name: 'Decifre os emojis',
+    text: 'Um filme ou série contado só com emojis. Chegam mais a cada 5 segundos: quanto antes você decifrar, mais pontos.',
+    group: 'Filmes e séries',
+    rule: 'race',
+    solo: true,
+    calm: true,
+    twist: {},
+  },
   jogo: {
     category: 'Jogos',
     name: 'Que jogo é esse?',

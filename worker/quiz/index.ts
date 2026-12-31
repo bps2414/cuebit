@@ -11,7 +11,7 @@ export interface QuizRound {
   /** The last clue that was out when the round ended. */
   last: number
   /** Where the file of each clue really is. Never leaves the server. */
-  files: { token: string; key: string }[]
+  files: { token: string; key: string; /** Closed until the reveal. */ late?: boolean }[]
 }
 
 export function deal(q: Question, files: QuizRound['files']): QuizRound {
@@ -34,6 +34,7 @@ function step(r: QuizRound, now: number) {
 /** The file behind a scene address, only once its clue is out. */
 export function sceneKey(r: QuizRound, token: string, phase: 'load' | 'play' | 'reveal') {
   const at = r.files.findIndex((f) => f.token === token)
+  if (r.files[at]?.late && phase !== 'reveal') return null
   const open = phase === 'reveal' ? r.files.length - 1 : phase === 'load' ? 0 : step(r, Date.now())
   return at >= 0 && at <= open ? r.files[at]!.key : null
 }
@@ -65,7 +66,7 @@ export function quizView(r: QuizRound, i: number, me: number, reveal: boolean, u
     // Pictures all show on the reveal; a video stays where it stopped, and goes on.
     clues: reveal && !q.whole ? q.clues : q.clues.slice(0, at + 1),
     value: cluePoints[at]!, mine: r.results[me]?.choice,
-    answer: reveal ? { correct: q.correct, explanation: q.explanation, rest, results: r.results, until } : undefined,
+    answer: reveal ? { correct: q.correct, explanation: q.explanation, rest, poster: q.poster, results: r.results, until } : undefined,
   }
 }
 

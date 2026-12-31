@@ -133,8 +133,8 @@ export interface Snapshot {
   lists: PublicList[]
   total: number
   quiz?: QuizView
-  /** While a round of scenes loads: what to have ready before the clock starts. */
-  scene?: { i: number; media: Media }
+  /** While a quiz round loads: what to have ready before the clock starts, if anything. */
+  scene?: { i: number; media?: Media }
   review?: QuizReview[]
   round: PublicRound | null
   next: { preview: string; preview2: string | null } | null

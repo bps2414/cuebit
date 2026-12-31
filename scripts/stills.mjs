@@ -69,6 +69,23 @@ async function series({ imdb, episodes }) {
   return { urls }
 }
 
+/** The poster for the reveal of the emoji mode, or null when there is none. */
+export async function fetchPoster({ imdb, episodes }, dir) {
+  const file = join(dir, 'poster.jpg')
+  if (existsSync(file)) return file
+  let url
+  if (episodes) url = (await (await get(`https://api.tvmaze.com/lookup/shows?imdb=${imdb}`)).json()).image?.original
+  else if (canFetchFilms) {
+    const path = (await tmdb(`/find/${imdb}?external_source=imdb_id&language=pt-BR`)).movie_results?.[0]?.poster_path
+    url = path && `https://image.tmdb.org/t/p/w500${path}`
+  }
+  if (!url) return null
+  const poster = await download(url)
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(file, poster)
+  return file
+}
+
 /** Asks and downloads once; the folder is the cache. Changing the choice in the list brings new pictures. */
 export async function fetchStills(entry, dir) {
   const files = [1, 2, 3].map((n) => join(dir, `${n}.jpg`))

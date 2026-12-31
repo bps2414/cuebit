@@ -614,7 +614,7 @@ export class Room extends DurableObject<Env> {
     const mode: Mode = MODES[modeId]
     if (isQuiz(modeId)) {
       const quizzes = await this.drawScenes(modeId)
-      if (!quizzes.length) return 'Ainda não há cenas suficientes. Tente menos rodadas.'
+      if (!quizzes.length) return 'Ainda não há conteúdo suficiente para este modo. Tente menos rodadas.'
       s.quizzes = quizzes
       s.rounds = []
       s.spares = []

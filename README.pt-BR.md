@@ -4,7 +4,7 @@
 
 Um jogo de adivinhar feito das coisas que você curte. Você recebe um pedaço de alguma coisa e diz o que é, sozinho ou numa sala ao vivo em que cada um traz o próprio gosto.
 
-Música é a primeira mídia: cole uma playlist do YouTube ou do Spotify, ouça um trecho e diga qual é. Filmes e séries têm um modo próprio, em que a cena aparece aos poucos. Jogos também têm o deles, começando por um detalhe. As salas, regras, pontos e dicas estão aí pra outras mídias usarem também.
+Música é a primeira mídia: cole uma playlist do YouTube ou do Spotify, ouça um trecho e diga qual é. Filmes e séries têm um modo próprio, em que a cena aparece aos poucos, e outro contado só com emojis. Jogos também têm o deles, começando por um detalhe. As salas, regras, pontos e dicas estão aí pra outras mídias usarem também.
 
 **Jogue: <https://cuebit.pages.dev>**
 
@@ -21,7 +21,7 @@ Quer adicionar uma? O [docs/adding-media.md](docs/adding-media.md) (em inglês) 
 
 ## O que tem
 
-- 22 modos: clássico, guarda ou arrisca, juntos, duas de uma vez, ao contrário, abafado, só capas, sem opções, sabotagem, sobrevivência e mais.
+- 23 modos: clássico, guarda ou arrisca, juntos, duas de uma vez, ao contrário, abafado, só capas, sem opções, sabotagem, sobrevivência e mais.
 - Salas de até 12 pessoas por código de 4 letras ou QR code, sem conta. O trecho chega junto pra todo mundo, ou toca só no aparelho de quem criou.
 - Layout próprio pra celular e pra computador, onde dá pra jogar tudo pelo teclado.
 - Celular fraco é detectado e recebe uma tela mais leve, que deixa o processador pro trecho.

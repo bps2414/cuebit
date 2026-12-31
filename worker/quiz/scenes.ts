@@ -15,6 +15,10 @@ interface Scene {
   length?: number
   explanation?: string
   aliases?: string[]
+  /** What each clue of the emoji mode adds. Without them the title stays out of that mode. */
+  emojis?: string[]
+  /** There is a poster next to the files. */
+  poster?: boolean
 }
 
 const PACK = 'pack.json'
@@ -39,6 +43,21 @@ const CROPS = [
 const isScene = (s: Partial<Scene> | null): s is Scene =>
   !!s && /^[\w-]+$/.test(s.id ?? '') && !!s.title && (!!s.stills || Number(s.length) > 0) && Array.isArray(s.wrong) && new Set([s.title, ...s.wrong]).size === 4
 
+function emojiRound(s: Scene, code: string) {
+  const file = s.poster ? 'poster.jpg' : s.stills ? '3.jpg' : null
+  const token = crypto.randomUUID()
+  const question: Question = {
+    prompt: 'Que filme ou série é?',
+    clues: s.emojis!.map((text) => ({ text })),
+    options: [s.title, ...s.wrong],
+    correct: 0,
+    explanation: s.explanation ?? '',
+    poster: file ? { kind: 'image', url: `/api/scenes/${code}/${token}` } : undefined,
+    aliases: s.aliases,
+  }
+  return { id: s.id, question, files: file ? [{ token, key: `${s.id}/${file}`, late: true }] : [] }
+}
+
 /**
  * Scenes live in a bucket, not in the code, so adding one needs no deploy.
  * Their addresses are random: the name of a file must not tell anything about the film.
@@ -48,12 +67,13 @@ export async function drawScenes(bucket: R2Bucket, mode: QuizId, code: string, c
   const all = pack ? (await pack.json<Partial<Scene>[]>()).filter(isScene).filter((s) => !!s.game === (mode === 'jogo')) : []
   // Pictures only fill in while there are not enough videos for a whole game.
   const videos = all.filter((s) => !s.stills)
-  const scenes = new Set(videos.map((s) => s.title)).size >= count ? videos : all
+  const scenes = mode === 'emojis' ? all.filter((s) => s.emojis?.length === 3) : new Set(videos.map((s) => s.title)).size >= count ? videos : all
   const seen = new Set(avoid)
   const fresh = shuffle(scenes).sort((a, b) => Number(seen.has(a.id)) - Number(seen.has(b.id)))
   // The same title twice in a game would give the second one away.
   const titles = new Set<string>()
   const drawn = fresh.filter((s) => !titles.has(s.title) && titles.add(s.title)).slice(0, count)
+  if (mode === 'emojis') return drawn.map((s) => emojiRound(s, code))
   return drawn.map((s) => {
     const stages = (s.game ? CROPS : s.stills ? STILLS : VIDEO).map((stage) => ({ ...stage, token: crypto.randomUUID() }))
     const files = stages.map(({ file, token }) => ({ token, key: `${s.id}/${file}` }))

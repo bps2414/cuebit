@@ -4,7 +4,7 @@
 
 A guessing game made of the things you like. You get a small piece of something and say what it is, alone or in a live room where everybody brings their own taste.
 
-Music is the first kind of media: paste a YouTube or Spotify playlist, hear a clip, name the song. Films and series have a mode of their own, where the scene shows up bit by bit, and so do video games, starting from a detail. The rooms, rules, points and hints are there for other media to use too.
+Music is the first kind of media: paste a YouTube or Spotify playlist, hear a clip, name the song. Films and series have a mode where the scene shows up bit by bit and another told only in emojis. Video games have theirs, starting from a detail. The rooms, rules, points and hints are there for other media to use too.
 
 **Play it: <https://cuebit.pages.dev>** (the interface is in Portuguese for now)
 
@@ -21,7 +21,7 @@ Want to add one? [docs/adding-media.md](docs/adding-media.md) shows where each p
 
 ## What it has
 
-- 22 modes: classic, bank or risk it, co-op, two songs at once, backwards, muffled, covers only, type the name, sabotage, survival and more.
+- 23 modes: classic, bank or risk it, co-op, two songs at once, backwards, muffled, covers only, type the name, sabotage, survival and more.
 - Rooms of up to 12 people with a 4-letter code or a QR code, and no accounts. Everybody gets the clip at the same moment, or only the host's device plays it.
 - Its own layouts for phones and for desktop, where the whole game can be played from the keyboard.
 - Weak phones are detected and get a lighter screen, which leaves the processor to the clip.

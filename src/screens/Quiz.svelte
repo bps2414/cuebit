@@ -17,6 +17,7 @@
   const answered = $derived(r.mine !== undefined)
   const canPlay = $derived(!r.answer && !answered && remaining > 0 && game.status === 'open')
   const scene = $derived(r.clues.at(-1)!)
+  const HINTS = ['Mais emojis a caminho.', 'Ainda faltam emojis.', 'É só isso. Qual é?']
   const online = $derived(snap.players.filter((p) => p.on))
 
   function choose(choice: number) {
@@ -32,6 +33,12 @@
 </script>
 
 <svelte:window onkeydown={keys} />
+
+{#snippet emojis()}
+  <p class="emojis" aria-live="polite">
+    {#each r.clues as clue, i (i)}<span>{clue.text}</span>{/each}
+  </p>
+{/snippet}
 
 <main style:--accent={'hsl(' + topicOf(mode).hue + ' 86% 80%)'}>
   <header>
@@ -51,7 +58,14 @@
         · +{formatNum(result?.points ?? 0)} pts
       </p>
       <h1>{r.options[r.answer.correct]}</h1>
-      <Scene media={scene.media} rest={r.answer.rest} alt={r.answer.rest ? 'A cena continua.' : scene.text} />
+      {#if scene.media}
+        <Scene media={scene.media} rest={r.answer.rest} alt={r.answer.rest ? 'A cena continua.' : scene.text} />
+      {:else}
+        {#if r.answer.poster}
+          <div class="poster"><img src={r.answer.poster.url} alt={`Cartaz de ${r.options[r.answer.correct]}`} onload={(e) => e.currentTarget.classList.add('in')} /></div>
+        {/if}
+        {@render emojis()}
+      {/if}
       {#if r.answer.explanation}<p>{r.answer.explanation}</p>{/if}
       {#if result && !result.hit}<small>Seu palpite foi {r.options[result.choice]}.</small>{/if}
       {#if snap.solo || snap.host === snap.me}
@@ -68,8 +82,13 @@
     </div>
     <section>
       <h1>{r.prompt}</h1>
-      <Scene media={scene.media} alt={scene.text} />
-      <p class="clue" aria-live="polite">{scene.text}</p>
+      {#if scene.media}
+        <Scene media={scene.media} alt={scene.text} />
+        <p class="clue" aria-live="polite">{scene.text}</p>
+      {:else}
+        {@render emojis()}
+        <p class="clue">{HINTS[r.clues.length - 1]}</p>
+      {/if}
     </section>
 
     {#if answered}
@@ -133,6 +152,24 @@
   section { display: grid; gap: 12px; justify-items: center; text-align: center }
   h1 { font-size: clamp(1.45rem, 4vw, 2.375rem); line-height: 1.12; text-wrap: balance; letter-spacing: -.025em }
   .clue { font-size: .97rem }
+  .emojis {
+    display: flex;
+    flex-wrap: wrap;
+    place-content: center;
+    align-items: center;
+    gap: .12em .3em;
+    /* Room for two lines, so that nothing moves when more arrive. */
+    min-height: 2.6em;
+    font-size: clamp(3.25rem, 9vw, 5.25rem);
+    line-height: 1.2;
+  }
+  .emojis span { letter-spacing: .12em; margin-right: -.12em; animation: pop .45s var(--ease) both }
+  @keyframes pop { from { opacity: 0; transform: scale(.4) } }
+  .answer .emojis { min-height: 0; font-size: clamp(1.75rem, 5vw, 2.5rem) }
+  .answer .emojis span { animation: none }
+  .poster { height: min(46svh, 440px); display: grid; place-items: center }
+  .poster img { max-width: 100%; height: 100%; min-height: 0; object-fit: contain; border-radius: 12px; opacity: 0; transition: opacity .3s }
+  .poster img:global(.in) { opacity: 1 }
   ul { flex-wrap: wrap; justify-content: center; gap: 8px }
   button:disabled { opacity: .55 }
   .options { display: grid; grid-template-columns: 1fr 1fr; gap: 10px }
@@ -157,6 +194,8 @@
   .hit { color: var(--right) }
   .miss { color: var(--wrong) }
   @media (max-width: 540px) {
+    /* Small enough for five in a line. */
+    .emojis { font-size: min(11vw, 3.25rem) }
     .options { grid-template-columns: 1fr; gap: 7px }
     .option { padding: 9px 12px; min-height: 50px }
     .time { font-size: .85rem }

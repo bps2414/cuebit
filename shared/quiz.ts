@@ -5,8 +5,9 @@ export interface Media {
 }
 
 export interface Clue {
+  /** What the picture is, or the emojis this clue adds when there is no picture. */
   text: string
-  media: Media
+  media?: Media
 }
 
 /** The whole scene, for the reveal to go on from where the round stopped. */
@@ -25,6 +26,8 @@ export interface Question {
   explanation: string
   /** Videos only: the whole scene, and how many seconds of it each clue shows. */
   whole?: { media: Media; length: number; seen: number[] }
+  /** Shown only on the reveal. */
+  poster?: Media
   /** Optional aliases to mask in chat. */
   aliases?: string[]
 }
@@ -42,7 +45,7 @@ export interface QuizView extends Pick<Question, 'prompt' | 'clues' | 'options'>
   /** What a right answer is worth now. */
   value: number
   mine?: number
-  answer?: Pick<Question, 'correct' | 'explanation'> & { rest?: Rest; results: Record<number, Result>; until: number }
+  answer?: Pick<Question, 'correct' | 'explanation'> & { rest?: Rest; poster?: Media; results: Record<number, Result>; until: number }
 }
 
 export interface QuizReview {

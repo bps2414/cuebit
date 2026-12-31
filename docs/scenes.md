@@ -1,11 +1,13 @@
 # Films, series and video games
 
-"Que cena é essa?" (`cena`) is the one mode for films and series, which are drawn together. A round has three stages, worth 1000, 700 and 400 points, made of either
+Films and series have two modes and are drawn together in both. In "Que cena é essa?" (`cena`) you guess from the picture. A round has three stages, worth 1000, 700 and 400 points, made of either
 
 - **three pictures** of the same film or series, or
 - **one video**, without sound: its first 2 seconds, then 3, then 4. The reveal goes on from where the round stopped, up to second 15, and waits for the scene to end.
 
-"Que jogo é esse?" (`jogo`) is the one mode for video games. It has the same stages and points, but shows **one screenshot**: a detail of it, then what is around, then all of it. Both modes share the pack, and each only draws its own entries.
+In "Decifre os emojis" (`emojis`) each stage adds emojis to the ones already there, for the same points, and the reveal shows the poster. It only draws entries that have `emojis`.
+
+"Que jogo é esse?" (`jogo`) is the one mode for video games. It has the same stages and points, but shows **one screenshot**: a detail of it, then what is around, then all of it. All modes share the pack, and each only draws its own entries.
 
 The code has no pictures or clips in it. They come from a pack each site uploads to its own bucket.
 
@@ -20,6 +22,7 @@ You need [ffmpeg](https://ffmpeg.org/download.html). Describe the scenes in `sce
     "imdb": "tt0000001",
     "episodes": ["1x4", "3x2", "2x7"],
     "wrong": ["Another one", "One more", "And another"],
+    "emojis": ["🎻", "🖤👧", "🏫✋"],
     "aliases": ["Optional. Other names to hide in the chat."]
   },
   { "title": "A film", "imdb": "tt0000002", "wrong": ["…", "…", "…"] },
@@ -34,6 +37,8 @@ You need [ffmpeg](https://ffmpeg.org/download.html). Describe the scenes in `sce
 | `imdb` alone | the film's first three pictures without writing on [TMDB](https://developer.themoviedb.org/docs/faq). `pictures` may name three others by their `file_path` |
 | `shot` and `focus` | a video game: a screenshot on [IGDB](https://api-docs.igdb.com/), and where its detail is, in percent from the left and from the top. `zoom` is optional: how much of the width the detail takes, 20 if you leave it out |
 | `file` | your video in `scenes/`. `start` is where the scene begins. It needs 4 seconds after it, better 8 to 15, so that the reveal has something left to show. It wins over the pictures when both are there |
+
+`emojis` is optional: what each of the three stages adds, from the hardest to the most obvious. All of them together must rule out the three titles in `wrong`. A phone fits two lines of five. Flags of countries are refused, since Windows does not draw them. The poster comes by itself, with `imdb`, from the same place as the pictures; without one, the reveal shows the last picture.
 
 For films, ask for a free key in your TMDB account settings, under API, and put it in `.env`, which Git ignores too: `TMDB_KEY=...`. Entries that lack a key or a video are skipped, so the list can be written first.
 
@@ -56,4 +61,4 @@ An API giving you a picture does not give you the rights to it. TVmaze asks for 
 
 ## How the answer stays hidden
 
-Each game gives every file a random address, `/api/scenes/<room>/<token>`. `sceneKey()` in `worker/quiz/index.ts` only serves the stages that are already out, and only during that round.
+Each game gives every file a random address, `/api/scenes/<room>/<token>`. `sceneKey()` in `worker/quiz/index.ts` only serves the stages that are already out, and only during that round. Files marked `late`, such as the poster, wait for the reveal.

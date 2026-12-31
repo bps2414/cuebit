@@ -340,12 +340,18 @@ export class Game {
   }
 
   private syncScene() {
-    const next = this.snap?.scene
-    if (!next || this.readied === next.media.url) return
-    this.readied = next.media.url
+    if (!this.snap || !isQuiz(this.snap.settings.mode)) return
+    const next = this.snap.scene
+    // Rounds without a file have no address of their own to tell one game from the next.
+    if (!next) return void (this.readied = '')
+    const { i, media } = next
+    const key = media?.url ?? `round ${i}`
+    if (this.readied === key) return
+    this.readied = key
     dropScenes()
+    if (!media) return this.send({ t: 'ready', i })
     // Whoever cannot load it stays quiet: the room moves on by itself after a few seconds.
-    loadScene(next.media.url).then(() => this.send({ t: 'ready', i: next.i }), () => {})
+    loadScene(media.url).then(() => this.send({ t: 'ready', i }), () => {})
   }
 
   private async listen(key: string, urls: string[], twist: Twist | null, start: number, elapsed: () => number, span: number, tries = 0) {
