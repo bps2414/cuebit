@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers'
 import { beginQuiz, deal, endQuiz, nextQuizEvent, quizView, reviewQuiz, sceneKey, solve, type QuizRound } from './quiz/index.ts'
 import { drawScenes } from './quiz/scenes.ts'
-import { categoryOf, isQuiz, CURSE_IDS, CURSES, LIVES, MODE_IDS, MODES, twistsFor, type Ask, type CurseId, type Mode, type Twist } from '../shared/modes.ts'
+import { categoryOf, isQuiz, CURSE_IDS, CURSES, LIVES, MODE_IDS, MODES, twistsFor, type Ask, type CurseId, type Mode, type QuizId, type Twist } from '../shared/modes.ts'
 import { shuffle } from '../shared/random.ts'
 import {
   DEFAULT_SETTINGS,
@@ -598,9 +598,9 @@ export class Room extends DurableObject<Env> {
     }
   }
 
-  private async drawScenes(): Promise<QuizRound[]> {
+  private async drawScenes(mode: QuizId): Promise<QuizRound[]> {
     const s = this.s!
-    const drawn = await drawScenes(this.env.SCENES, s.code, s.settings.rounds, s.avoid)
+    const drawn = await drawScenes(this.env.SCENES, mode, s.code, s.settings.rounds, s.avoid)
     if (drawn.length < s.settings.rounds) return []
     const ids = drawn.map((d) => d.id)
     s.avoid = [...s.avoid.filter((id) => !ids.includes(id)), ...ids].slice(-400 * MAX_PLAYERS)
@@ -613,7 +613,7 @@ export class Room extends DurableObject<Env> {
     const modeId = s.settings.mode
     const mode: Mode = MODES[modeId]
     if (isQuiz(modeId)) {
-      const quizzes = await this.drawScenes()
+      const quizzes = await this.drawScenes(modeId)
       if (!quizzes.length) return 'Ainda não há cenas suficientes. Tente menos rodadas.'
       s.quizzes = quizzes
       s.rounds = []

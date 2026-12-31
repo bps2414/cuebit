@@ -1,5 +1,5 @@
 /**
- * Turns the videos and pictures listed in scenes/list.json into the pack the "cena" mode plays, and uploads it.
+ * Turns the videos and pictures listed in scenes/list.json into the pack the "cena" and "jogo" modes play, and uploads it.
  *
  *   pnpm run scenes            to the simulated bucket that `pnpm run dev:api` uses
  *   pnpm run scenes --remote   to the real one, for everybody who opens the site
@@ -7,9 +7,10 @@
 import { execFile, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { availableParallelism } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { canFetchFilms, fetchStills } from './stills.mjs'
+import { canFetchFilms, fetchShot, fetchStills } from './stills.mjs'
 
 const run = promisify(execFile)
 const DIR = 'scenes'
@@ -18,6 +19,8 @@ const BUCKET = 'cuebit-scenes'
 /** What each clue shows, as in worker/quiz/scenes.ts. The reveal goes on up to MAX. */
 const CLUES = [2, 3, 4]
 const MAX = 15
+/** Games: how much of the picture's width the first two clues show, in percent. The third shows all. */
+const CROPS = [20, 48]
 const remote = process.argv.includes('--remote')
 
 const stop = (msg) => {
@@ -44,11 +47,11 @@ for (const s of list) {
   const name = s.title || s.file || '(sem título)'
   const file = join(DIR, s.file ?? '')
   const video = !!s.file && existsSync(file)
-  if (!video && !s.imdb) {
-    waiting.push(`${name}: falta ${s.file ?? 'o vídeo ou o "imdb"'}`)
+  if (!video && !s.imdb && !s.shot) {
+    waiting.push(`${name}: falta ${s.file ?? 'o vídeo, o "imdb" ou o "shot"'}`)
     continue
   }
-  if (!video && !s.episodes && !canFetchFilms) {
+  if (!video && !s.shot && !s.episodes && !canFetchFilms) {
     waiting.push(`${name}: falta a chave do TMDB`)
     continue
   }
@@ -56,6 +59,12 @@ for (const s of list) {
   if (!Number.isFinite(start) || start < 0) problems.push(`${name}: "start" deve ser como 12 ou "1:02"`)
   if (!s.title || !Array.isArray(s.wrong) || new Set([s.title, ...s.wrong]).size !== 4 || s.wrong.length !== 3)
     problems.push(`${name}: precisa de "title" e de três alternativas diferentes em "wrong"`)
+  if (s.shot) {
+    const inside = (n) => Number.isFinite(n) && n >= 0 && n <= 100
+    if (!/^\w+$/.test(s.shot) || !Array.isArray(s.focus) || s.focus.length !== 2 || !s.focus.every(inside))
+      problems.push(`${name}: "shot" precisa de "focus" com dois números de 0 a 100, como [62, 40]`)
+    if (s.zoom !== undefined && !(s.zoom >= 8 && s.zoom < CROPS[1])) problems.push(`${name}: "zoom" vai de 8 a ${CROPS[1] - 1}`)
+  }
   scenes.push({ ...s, video, file, start })
 }
 if (problems.length) stop('Corrija antes de continuar:\n- ' + problems.join('\n- '))
@@ -81,6 +90,22 @@ async function pictures(s) {
     // TMDB does not allow changed versions of its pictures, and already sends this size.
     if (!s.episodes) copyFileSync(files[i], to)
     else await run('ffmpeg', ['-v', 'error', '-y', '-i', files[i], '-map_metadata', '-1', '-vf', "scale='min(1280,iw)':-2", '-frames:v', '1', '-q:v', '4', to])
+  }
+}
+
+/** From a detail to the whole picture. Cropped here and not on the page, where the rest would already be there to peek at. */
+async function crops(s) {
+  const file = await fetchShot(s.shot, join(DIR, '.shots'))
+  const widths = [s.zoom ?? CROPS[0], CROPS[1], 100]
+  s.id = idOf([file], `${s.focus} ${widths}`)
+  s.parts = ['1.jpg', '2.jpg', '3.jpg']
+  mkdirSync(join(OUT, s.id), { recursive: true })
+  for (const [i, name] of s.parts.entries()) {
+    const part = widths[i] / 100
+    // Centred on the focus, but never past the edges.
+    const at = (side, n) => `clip(${side}*${s.focus[n] / 100}-${side}*${part}/2,0,${side}*${1 - part})`
+    const crop = `crop=iw*${part}:ih*${part}:'${at('iw', 0)}':'${at('ih', 1)}'`
+    await run('ffmpeg', ['-v', 'error', '-y', '-i', file, '-map_metadata', '-1', '-vf', `${crop},scale=1280:-2:flags=lanczos`, '-frames:v', '1', '-q:v', '4', join(OUT, s.id, name)])
   }
 }
 
@@ -114,17 +139,21 @@ try {
     })
     console.log(`[${++done}/${scenes.length}] ${s.title}`)
   }
-  // Pictures mostly wait for the network. For videos ffmpeg already uses every core, so one at a time.
-  const stills = scenes.filter((s) => !s.video)
-  await Promise.all([1, 2, 3].map(async () => {
-    for (let s; (s = stills.shift()); ) await make(s, pictures)
+  const all = (list, how, atOnce) => Promise.all(Array.from({ length: atOnce }, async () => {
+    for (let s; (s = list.shift()); ) await make(s, how)
   }))
+  // Pictures of films and series mostly wait for the network. For videos ffmpeg already uses every core, so one at a time.
+  const stills = scenes.filter((s) => !s.video)
+  await Promise.all([
+    all(stills.filter((s) => !s.shot), pictures, 3),
+    all(stills.filter((s) => s.shot), crops, Math.min(4, availableParallelism())),
+  ])
   for (const s of scenes) if (s.video) await make(s, cut)
 } catch (e) {
   stop(e.code === 'ENOENT' ? 'Instale o ffmpeg: https://ffmpeg.org/download.html' : `Parou aqui: ${e.message}`)
 }
 
-const pack = scenes.map(({ id, title, wrong, video, length, explanation, aliases }) => ({ id, title, wrong, stills: !video, length, explanation, aliases }))
+const pack = scenes.map(({ id, title, wrong, shot, video, length, explanation, aliases }) => ({ id, title, wrong, game: shot ? true : undefined, stills: !video, length, explanation, aliases }))
 writeFileSync(join(OUT, 'pack.json'), JSON.stringify(pack))
 
 function upload(entries) {

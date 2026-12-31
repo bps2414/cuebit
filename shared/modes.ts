@@ -132,6 +132,16 @@ export const QUIZZES = {
     calm: true,
     twist: {},
   },
+  jogo: {
+    category: 'Jogos',
+    name: 'Que jogo é esse?',
+    text: 'Começa num detalhe e vai abrindo até mostrar a cena inteira. Quanto antes você reconhecer, mais pontos.',
+    group: 'Jogos',
+    rule: 'race',
+    solo: true,
+    calm: true,
+    twist: {},
+  },
 } satisfies Record<string, Mode & { category: string }>
 
 export const MODES = { ...MUSIC, ...QUIZZES }

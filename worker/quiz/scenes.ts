@@ -1,3 +1,4 @@
+import type { QuizId } from '../../shared/modes.ts'
 import type { Question } from '../../shared/quiz.ts'
 import { shuffle } from '../../shared/random.ts'
 
@@ -6,6 +7,8 @@ interface Scene {
   id: string
   title: string
   wrong: string[]
+  /** A video game: three crops of one picture. Without it, a film or a series. */
+  game?: boolean
   /** Three pictures instead of a video. */
   stills?: boolean
   /** Videos only: seconds of the whole scene. */
@@ -27,6 +30,11 @@ const STILLS = [
   { file: '2.jpg', kind: 'image', text: 'Outra imagem da mesma história.' },
   { file: '3.jpg', kind: 'image', text: 'Última imagem.' },
 ] as const
+const CROPS = [
+  { file: '1.jpg', kind: 'image', text: 'Um detalhe da cena.' },
+  { file: '2.jpg', kind: 'image', text: 'O que está em volta.' },
+  { file: '3.jpg', kind: 'image', text: 'A cena inteira.' },
+] as const
 
 const isScene = (s: Partial<Scene> | null): s is Scene =>
   !!s && /^[\w-]+$/.test(s.id ?? '') && !!s.title && (!!s.stills || Number(s.length) > 0) && Array.isArray(s.wrong) && new Set([s.title, ...s.wrong]).size === 4
@@ -35,9 +43,9 @@ const isScene = (s: Partial<Scene> | null): s is Scene =>
  * Scenes live in a bucket, not in the code, so adding one needs no deploy.
  * Their addresses are random: the name of a file must not tell anything about the film.
  */
-export async function drawScenes(bucket: R2Bucket, code: string, count: number, avoid: string[]) {
+export async function drawScenes(bucket: R2Bucket, mode: QuizId, code: string, count: number, avoid: string[]) {
   const pack = await bucket.get(PACK)
-  const all = pack ? (await pack.json<Partial<Scene>[]>()).filter(isScene) : []
+  const all = pack ? (await pack.json<Partial<Scene>[]>()).filter(isScene).filter((s) => !!s.game === (mode === 'jogo')) : []
   // Pictures only fill in while there are not enough videos for a whole game.
   const videos = all.filter((s) => !s.stills)
   const scenes = new Set(videos.map((s) => s.title)).size >= count ? videos : all
@@ -47,7 +55,7 @@ export async function drawScenes(bucket: R2Bucket, code: string, count: number, 
   const titles = new Set<string>()
   const drawn = fresh.filter((s) => !titles.has(s.title) && titles.add(s.title)).slice(0, count)
   return drawn.map((s) => {
-    const stages = (s.stills ? STILLS : VIDEO).map((stage) => ({ ...stage, token: crypto.randomUUID() }))
+    const stages = (s.game ? CROPS : s.stills ? STILLS : VIDEO).map((stage) => ({ ...stage, token: crypto.randomUUID() }))
     const files = stages.map(({ file, token }) => ({ token, key: `${s.id}/${file}` }))
     let whole: Question['whole']
     if (!s.stills) {
@@ -57,7 +65,7 @@ export async function drawScenes(bucket: R2Bucket, code: string, count: number, 
       whole = { media: { kind: 'video', url: `/api/scenes/${code}/${token}` }, length: s.length!, seen: SEEN }
     }
     const question: Question = {
-      prompt: 'Que filme ou série é?',
+      prompt: s.game ? 'Que jogo é?' : 'Que filme ou série é?',
       clues: stages.map(({ kind, text, token }) => ({ text, media: { kind, url: `/api/scenes/${code}/${token}` } })),
       options: [s.title, ...s.wrong],
       correct: 0,

@@ -1,6 +1,6 @@
 # Adding other media
 
-Cuebit started with music and is meant to hold series, films and more. There are three sizes of change, from one file to most of the round. Films and series guessed by the picture already have a mode, in [scenes.md](scenes.md); by the sound (theme songs, quotes) they are size 2.
+Cuebit started with music and is meant to hold series, films and more. There are three sizes of change, from one file to most of the round. Films, series and video games guessed by the picture already have modes, in [scenes.md](scenes.md); by the sound (theme songs, quotes) they are size 2.
 
 ## 1. Another place to get songs from
 

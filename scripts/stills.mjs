@@ -1,6 +1,6 @@
 /**
- * Pictures of films (TMDB) and series (TVmaze) for entries of scenes/list.json that have no video.
- * Both are official public APIs. Their terms ask for the credits in src/lib/ModePicker.svelte.
+ * Pictures of films (TMDB), series (TVmaze) and video games (IGDB) for entries of scenes/list.json that have no video.
+ * All are official public APIs. Their terms ask for the credits in src/lib/ModePicker.svelte.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -8,7 +8,7 @@ import { join } from 'node:path'
 try {
   process.loadEnvFile('.env')
 } catch {
-  // No .env: only films need a key.
+  // No .env: only films, and looking for shots of games, need keys.
 }
 const KEY = process.env.TMDB_KEY?.trim()
 export const canFetchFilms = !!KEY
@@ -23,6 +23,19 @@ async function get(url, headers = {}) {
     if ((res && res.status !== 429) || tries === 4) throw new Error(`${new URL(url).host} ${res ? 'respondeu ' + res.status : 'não respondeu'}`)
     await wait(3000)
   }
+}
+
+export const download = async (url) => Buffer.from(await (await get(url)).arrayBuffer())
+export const shotUrl = (shot) => `https://images.igdb.com/igdb/image/upload/t_1080p/${shot}.jpg`
+
+/** The one picture of a game, which scenes.mjs crops. */
+export async function fetchShot(shot, dir) {
+  const file = join(dir, `${shot}.jpg`)
+  if (!existsSync(file)) {
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(file, await download(shotUrl(shot)))
+  }
+  return file
 }
 
 const tmdb = async (path) => {
@@ -66,7 +79,7 @@ export async function fetchStills(entry, dir) {
     const { urls, names = [] } = await (entry.episodes ? series(entry) : film(entry))
     if (urls.length !== 3) throw new Error('precisa de três imagens')
     mkdirSync(dir, { recursive: true })
-    await Promise.all(urls.map(async (url, i) => writeFileSync(files[i], Buffer.from(await (await get(url)).arrayBuffer()))))
+    await Promise.all(urls.map(async (url, i) => writeFileSync(files[i], await download(url))))
     saved = { choice, names }
     writeFileSync(from, JSON.stringify(saved))
   }

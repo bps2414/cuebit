@@ -13,7 +13,7 @@
     ]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room", "Playlist"] }],
-  // Scenes from films and series, uploaded by scripts/scenes.mjs.
+  // Scenes from films, series and video games, uploaded by scripts/scenes.mjs.
   "r2_buckets": [{ "binding": "SCENES", "bucket_name": "cuebit-scenes" }],
   "ratelimits": [
     { "name": "LIMITER", "namespace_id": "7731", "simple": { "limit": 60, "period": 60 } },

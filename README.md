@@ -4,7 +4,7 @@
 
 A guessing game made of the things you like. You get a small piece of something and say what it is, alone or in a live room where everybody brings their own taste.
 
-Music is the first kind of media: paste a YouTube or Spotify playlist, hear a clip, name the song. Films and series have a mode of their own, where the scene shows up bit by bit. The rooms, rules, points and hints are there for other media to use too.
+Music is the first kind of media: paste a YouTube or Spotify playlist, hear a clip, name the song. Films and series have a mode of their own, where the scene shows up bit by bit, and so do video games, starting from a detail. The rooms, rules, points and hints are there for other media to use too.
 
 **Play it: <https://cuebit.pages.dev>** (the interface is in Portuguese for now)
 
@@ -14,13 +14,14 @@ Music is the first kind of media: paste a YouTube or Spotify playlist, hear a cl
 |---|---|
 | Music | playable |
 | Films and series | playable, with [your own pack of scenes](docs/scenes.md) |
+| Video games | playable, with the same pack |
 | Pictures and whatever else you can guess from a piece | open to ideas |
 
 Want to add one? [docs/adding-media.md](docs/adding-media.md) shows where each part goes.
 
 ## What it has
 
-- 19 modes: classic, bank or risk it, co-op, two songs at once, backwards, muffled, covers only, type the name, sabotage, survival and more.
+- 22 modes: classic, bank or risk it, co-op, two songs at once, backwards, muffled, covers only, type the name, sabotage, survival and more.
 - Rooms of up to 12 people with a 4-letter code or a QR code, and no accounts. Everybody gets the clip at the same moment, or only the host's device plays it.
 - Its own layouts for phones and for desktop, where the whole game can be played from the keyboard.
 - Weak phones are detected and get a lighter screen, which leaves the processor to the clip.
@@ -45,7 +46,7 @@ The site runs on Cloudflare Pages and the API on a Worker with Durable Objects, 
 ```sh
 pnpm exec wrangler login
 pnpm exec wrangler pages project create <name> --production-branch main --force   # once; without --force wrangler makes a Worker instead
-pnpm exec wrangler r2 bucket create cuebit-scenes   # once, for the scenes from films and series
+pnpm exec wrangler r2 bucket create cuebit-scenes   # once, for the scenes from films, series and games
 pnpm run deploy
 ```
 
@@ -56,7 +57,7 @@ If your login has more than one Cloudflare account, put `CLOUDFLARE_ACCOUNT_ID=.
 | I want to | Start at |
 |---|---|
 | add another kind of media | [docs/adding-media.md](docs/adding-media.md) |
-| choose the scenes from films and series | [docs/scenes.md](docs/scenes.md) |
+| choose the scenes from films, series and games | [docs/scenes.md](docs/scenes.md) |
 | add or tune a mode | `shared/modes.ts` |
 | read playlists from another site | `worker/sources/` |
 | change the playlists on the home screen | `shared/featured.ts` |

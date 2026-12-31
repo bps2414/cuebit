@@ -74,11 +74,15 @@
     <!-- TVmaze and TMDB require this somewhere in the app. -->
     <details>
       <summary>Créditos das imagens</summary>
-      <p>
-        Séries: <a href="https://www.tvmaze.com" target="_blank" rel="noreferrer">TVmaze</a>.
-        Filmes: <a href="https://www.themoviedb.org" target="_blank" rel="noreferrer">TMDB</a>. Este jogo usa a API do TMDB, mas não é
-        endossado nem certificado pelo TMDB.
-      </p>
+      {#if value === 'jogo'}
+        <p>Capturas dos jogos: <a href="https://www.igdb.com" target="_blank" rel="noreferrer">IGDB</a>. Os jogos e as imagens são dos seus estúdios.</p>
+      {:else}
+        <p>
+          Séries: <a href="https://www.tvmaze.com" target="_blank" rel="noreferrer">TVmaze</a>.
+          Filmes: <a href="https://www.themoviedb.org" target="_blank" rel="noreferrer">TMDB</a>. Este jogo usa a API do TMDB, mas não é
+          endossado nem certificado pelo TMDB.
+        </p>
+      {/if}
     </details>
   {/if}
   {#if ids.length > 1}<button type="button" class="explore" aria-expanded={expanded} onclick={() => (expanded = !expanded)}>
