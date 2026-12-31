@@ -47,7 +47,7 @@
     {/each}
   </div>
   <div class="top">
-    <h2>{expanded ? 'Todos os modos' : ids.length > 1 ? 'Em destaque' : 'Em cartaz'}</h2>
+    <h2>{expanded ? 'Todos os modos' : ids.length > 1 ? 'Em destaque' : 'Modo único'}</h2>
     {#if ids.length > 1}<button type="button" class="draw" disabled={!others.length} onclick={() => pick(others[Math.floor(Math.random() * others.length)]!)}>Sortear</button>{/if}
   </div>
   {#if expanded}
