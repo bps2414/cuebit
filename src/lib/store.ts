@@ -41,7 +41,8 @@ export function rememberMode(id: ModeId) {
   write('played:' + id, read('played:' + id, 0) + 1)
 }
 
-export function suggestion(id: ModeId, solo: boolean) {
+/** Nothing when the category has no other mode. */
+export function suggestion(id: ModeId, solo: boolean): ModeId | undefined {
   const choices = MODE_IDS.filter((m) => m !== id && categoryOf(id) === categoryOf(m) && (!solo || MODES[m].solo))
   const count = (m: ModeId) => read('played:' + m, 0)
   if (id === 'classico' && !count('capas')) return 'capas'

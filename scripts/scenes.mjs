@@ -1,14 +1,15 @@
 /**
- * Turns the videos listed in scenes/list.json into the pack the "cena" mode plays, and uploads it.
+ * Turns the videos and pictures listed in scenes/list.json into the pack the "cena" mode plays, and uploads it.
  *
  *   pnpm run scenes            to the simulated bucket that `pnpm run dev:api` uses
  *   pnpm run scenes --remote   to the real one, for everybody who opens the site
  */
 import { execFile, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
+import { canFetchFilms, fetchStills } from './stills.mjs'
 
 const run = promisify(execFile)
 const DIR = 'scenes'
@@ -40,25 +41,52 @@ const scenes = []
 for (const s of list) {
   const name = s.title || s.file || '(sem título)'
   const file = join(DIR, s.file ?? '')
-  if (!s.file || !existsSync(file)) {
-    waiting.push(`${name}: falta ${s.file ?? 'o nome do arquivo'}`)
+  const video = !!s.file && existsSync(file)
+  if (!video && !s.imdb) {
+    waiting.push(`${name}: falta ${s.file ?? 'o vídeo ou o "imdb"'}`)
+    continue
+  }
+  if (!video && !s.episodes && !canFetchFilms) {
+    waiting.push(`${name}: falta a chave do TMDB`)
     continue
   }
   const start = seconds(s.start)
   if (!Number.isFinite(start) || start < 0) problems.push(`${name}: "start" deve ser como 12 ou "1:02"`)
   if (!s.title || !Array.isArray(s.wrong) || new Set([s.title, ...s.wrong]).size !== 4 || s.wrong.length !== 3)
     problems.push(`${name}: precisa de "title" e de três alternativas diferentes em "wrong"`)
-  // From the content, so that the same scene keeps its id and a new cut gets another.
-  const id = createHash('sha256').update(readFileSync(file)).update(String(start)).digest('hex').slice(0, 16)
-  scenes.push({ ...s, id, file, start })
+  scenes.push({ ...s, video, file, start })
 }
 if (problems.length) stop('Corrija antes de continuar:\n- ' + problems.join('\n- '))
-if (waiting.length) console.log('Ainda sem vídeo, ficam de fora:\n- ' + waiting.join('\n- '))
+if (waiting.length) console.log('Ficam de fora por enquanto:\n- ' + waiting.join('\n- '))
 if (!scenes.length) stop('Nenhuma cena pronta.')
 
 rmSync(OUT, { recursive: true, force: true })
 
-async function cut({ id, file, start, title }) {
+/** From the content, so that the same scene keeps its id and a new cut gets another. */
+const idOf = (files, extra) => {
+  const hash = createHash('sha256')
+  for (const f of files) hash.update(readFileSync(f))
+  return hash.update(String(extra)).digest('hex').slice(0, 16)
+}
+
+async function pictures(s) {
+  const { files, credit } = await fetchStills(s, join(DIR, '.stills', s.imdb))
+  s.id = idOf(files, 'stills')
+  s.credit = credit
+  s.parts = ['1.jpg', '2.jpg', '3.jpg']
+  mkdirSync(join(OUT, s.id), { recursive: true })
+  for (const [i, name] of s.parts.entries()) {
+    const to = join(OUT, s.id, name)
+    // TMDB does not allow changed versions of its pictures, and already sends this size.
+    if (!s.episodes) copyFileSync(files[i], to)
+    else await run('ffmpeg', ['-v', 'error', '-y', '-i', files[i], '-map_metadata', '-1', '-vf', "scale='min(1280,iw)':-2", '-frames:v', '1', '-q:v', '4', to])
+  }
+}
+
+async function cut(s) {
+  const { file, start, title } = s
+  const id = (s.id = idOf([file], start))
+  s.parts = ['1.jpg', '2.mp4', '3.mp4']
   const to = (name) => join(OUT, id, name)
   mkdirSync(join(OUT, id), { recursive: true })
   const { stdout } = await run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file])
@@ -80,13 +108,13 @@ try {
   // ffmpeg already uses every core, so one scene at a time.
   for (const [i, s] of scenes.entries()) {
     console.log(`[${i + 1}/${scenes.length}] ${s.title}`)
-    await cut(s)
+    await (s.video ? cut(s) : pictures(s))
   }
 } catch (e) {
-  stop(e.code === 'ENOENT' ? 'Instale o ffmpeg: https://ffmpeg.org/download.html' : e.message)
+  stop(e.code === 'ENOENT' ? 'Instale o ffmpeg: https://ffmpeg.org/download.html' : `Parou aqui: ${e.message}`)
 }
 
-const pack = scenes.map(({ id, title, wrong, explanation, aliases }) => ({ id, title, wrong, explanation, aliases }))
+const pack = scenes.map(({ id, title, wrong, video, explanation, credit, aliases }) => ({ id, title, wrong, stills: !video, explanation, credit, aliases }))
 writeFileSync(join(OUT, 'pack.json'), JSON.stringify(pack))
 
 function upload(entries) {
@@ -100,6 +128,6 @@ function upload(entries) {
   if (status) stop('O envio falhou.')
 }
 // The list goes last: a game never draws a scene whose files are not there yet.
-upload(scenes.flatMap(({ id }) => ['1.jpg', '2.mp4', '3.mp4'].map((f) => ({ key: `${id}/${f}`, file: join(OUT, id, f) }))))
+upload(scenes.flatMap(({ id, parts }) => parts.map((f) => ({ key: `${id}/${f}`, file: join(OUT, id, f) }))))
 upload([{ key: 'pack.json', file: join(OUT, 'pack.json') }])
 console.log(`${scenes.length} cenas ${remote ? 'no ar' : 'prontas para testar'}.`)

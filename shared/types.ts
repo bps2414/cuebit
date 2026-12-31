@@ -170,8 +170,7 @@ export type ClientMsg =
   | { t: 'agree'; on: boolean }
   | { t: 'next'; i: number }
   | { t: 'again'; mode?: ModeId }
-  | { t: 'explore'; i: number; action: number }
-  | { t: 'solve'; i: number; choices: number[] }
+  | { t: 'solve'; i: number; choice: number }
   | { t: 'settings'; settings: Partial<Settings> }
   | { t: 'addList'; id: string }
   | { t: 'removeList'; id: string; owner: number }

@@ -4,7 +4,7 @@
 
 A guessing game made of the things you like. You get a small piece of something and say what it is, alone or in a live room where everybody brings their own taste.
 
-Music is the first kind of media and the one that works today: paste a YouTube or Spotify playlist, hear a clip, name the song. Series, films and other media are next, and the rooms, rules, points and hints are there for them to use.
+Music is the first kind of media: paste a YouTube or Spotify playlist, hear a clip, name the song. Films and series have a mode of their own, where the scene shows up bit by bit. The rooms, rules, points and hints are there for other media to use too.
 
 **Play it: <https://cuebit.pages.dev>** (the interface is in Portuguese for now)
 
@@ -13,8 +13,8 @@ Music is the first kind of media and the one that works today: paste a YouTube o
 | | Status |
 |---|---|
 | Music | playable |
-| Series and films | planned |
-| Games, anime, pictures and whatever else you can guess from a piece | open to ideas |
+| Films and series | playable, with [your own pack of scenes](docs/scenes.md) |
+| Pictures and whatever else you can guess from a piece | open to ideas |
 
 Want to add one? [docs/adding-media.md](docs/adding-media.md) shows where each part goes.
 
@@ -45,7 +45,7 @@ The site runs on Cloudflare Pages and the API on a Worker with Durable Objects, 
 ```sh
 pnpm exec wrangler login
 pnpm exec wrangler pages project create <name> --production-branch main --force   # once; without --force wrangler makes a Worker instead
-pnpm exec wrangler r2 bucket create cuebit-scenes   # once, for the videos of the scenes mode
+pnpm exec wrangler r2 bucket create cuebit-scenes   # once, for the scenes from films and series
 pnpm run deploy
 ```
 
@@ -55,8 +55,8 @@ If your login has more than one Cloudflare account, put `CLOUDFLARE_ACCOUNT_ID=.
 
 | I want to | Start at |
 |---|---|
-| add series, films or another kind of media | [docs/adding-media.md](docs/adding-media.md) |
-| add scenes from films and series | [docs/scenes.md](docs/scenes.md) |
+| add another kind of media | [docs/adding-media.md](docs/adding-media.md) |
+| choose the scenes from films and series | [docs/scenes.md](docs/scenes.md) |
 | add or tune a mode | `shared/modes.ts` |
 | read playlists from another site | `worker/sources/` |
 | change the playlists on the home screen | `shared/featured.ts` |

@@ -1,0 +1,76 @@
+/**
+ * Pictures of films (TMDB) and series (TVmaze) for entries of scenes/list.json that have no video.
+ * Both are official public APIs. Their terms ask for the credit the reveal shows.
+ */
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+try {
+  process.loadEnvFile('.env')
+} catch {
+  // No .env: only films need a key.
+}
+const KEY = process.env.TMDB_KEY?.trim()
+export const canFetchFilms = !!KEY
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+
+async function get(url, headers = {}) {
+  for (let tries = 0; ; tries++) {
+    const res = await fetch(url, { headers, signal: AbortSignal.timeout(20_000) })
+    if (res.ok) return res
+    // TVmaze allows about 20 calls every 10 seconds.
+    if (res.status !== 429 || tries === 4) throw new Error(`${new URL(url).host} respondeu ${res.status}`)
+    await wait(3000)
+  }
+}
+
+const tmdb = async (path) => {
+  const url = new URL('https://api.themoviedb.org/3' + path)
+  // TMDB gives two kinds of key: a short one for the address and a long token for the header.
+  const token = KEY.length > 40
+  if (!token) url.searchParams.set('api_key', KEY)
+  return (await get(url, token ? { authorization: `Bearer ${KEY}` } : {})).json()
+}
+
+async function film({ imdb, pictures }) {
+  const found = (await tmdb(`/find/${imdb}?external_source=imdb_id`)).movie_results?.[0]
+  if (!found) throw new Error('o TMDB não achou esse filme')
+  // "null" means no writing on the picture, so the title is not on it.
+  const { backdrops } = await tmdb(`/movie/${found.id}/images?include_image_language=null`)
+  const paths = pictures ?? backdrops.slice(0, 3).map((b) => b.file_path)
+  return {
+    urls: paths.map((p) => `https://image.tmdb.org/t/p/w1280${p}`),
+    credit: {
+      text: 'Imagens: TMDB. Este jogo usa a API do TMDB, mas não é endossado nem certificado pelo TMDB.',
+      url: `https://www.themoviedb.org/movie/${found.id}`,
+    },
+  }
+}
+
+async function series({ imdb, episodes }) {
+  const show = await (await get(`https://api.tvmaze.com/lookup/shows?imdb=${imdb}`)).json()
+  const all = await (await get(`https://api.tvmaze.com/shows/${show.id}/episodes`)).json()
+  const urls = episodes.map((id) => {
+    const found = all.find((e) => `${e.season}x${e.number}` === id)
+    if (!found?.image) throw new Error(`o TVmaze não tem imagem do episódio ${id}`)
+    return found.image.original
+  })
+  return { urls, credit: { text: 'Imagens: TVmaze', url: show.url } }
+}
+
+/** Downloads once; the folder is the cache. */
+export async function fetchStills(entry, dir) {
+  const files = [1, 2, 3].map((n) => join(dir, `${n}.jpg`))
+  const { urls, credit } = await (entry.episodes ? series(entry) : film(entry))
+  if (urls.length !== 3) throw new Error('precisa de três imagens')
+  // Changing the choice in the list must bring the new pictures.
+  const from = join(dir, 'from.json')
+  const same = existsSync(from) && readFileSync(from, 'utf8') === JSON.stringify(urls)
+  if (!same || !files.every((f) => existsSync(f))) {
+    mkdirSync(dir, { recursive: true })
+    await Promise.all(urls.map(async (url, i) => writeFileSync(files[i], Buffer.from(await (await get(url)).arrayBuffer()))))
+    writeFileSync(from, JSON.stringify(urls))
+  }
+  return { files, credit }
+}

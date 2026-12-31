@@ -10,7 +10,7 @@
   const category = $derived(categoryOf(value))
   const ids = $derived(topicModes(category))
   const groups = $derived(isQuiz(value) ? [...new Set(ids.map((id) => MODES[id].group))] : GROUPS)
-  const featured = $derived<ModeId[]>(isQuiz(value) ? ids.slice(0, 2) : ['classico', 'artista'])
+  const featured = $derived<ModeId[]>(isQuiz(value) ? ids : ['classico', 'artista'])
   const recent = $derived(lastPlayed(category))
   const visible = $derived([...new Set([...featured, ...(recent ? [recent] : []), value])])
   const shown = $derived(MODES[peek && ids.includes(peek) ? peek : value])
@@ -47,8 +47,8 @@
     {/each}
   </div>
   <div class="top">
-    <h2>{expanded ? 'Todos os modos' : 'Em destaque'}</h2>
-    <button type="button" class="draw" disabled={!others.length} onclick={() => pick(others[Math.floor(Math.random() * others.length)]!)}>Sortear</button>
+    <h2>{expanded ? 'Todos os modos' : ids.length > 1 ? 'Em destaque' : 'Como se joga'}</h2>
+    {#if ids.length > 1}<button type="button" class="draw" disabled={!others.length} onclick={() => pick(others[Math.floor(Math.random() * others.length)]!)}>Sortear</button>{/if}
   </div>
   {#if expanded}
     <div class="groups">
@@ -67,13 +67,13 @@
     </div>
   {/if}
   <p class="about" aria-live="polite">
-    <b>{shown.name}.</b> {shown.text}
+    <b>{shown.name}{shown.name.endsWith('?') ? '' : '.'}</b> {shown.text}
     {#if !shown.solo}<span><Icon name="people" size={18} /> Só em sala</span>{/if}
   </p>
-  <button type="button" class="explore" aria-expanded={expanded} onclick={() => (expanded = !expanded)}>
+  {#if ids.length > 1}<button type="button" class="explore" aria-expanded={expanded} onclick={() => (expanded = !expanded)}>
     <Icon name={expanded ? 'back' : 'plus'} size={18} />
     {expanded ? 'Voltar aos destaques' : 'Explorar modos (' + ids.length + ')'}
-  </button>
+  </button>{/if}
 </section>
 
 <style>

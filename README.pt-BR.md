@@ -4,7 +4,7 @@
 
 Um jogo de adivinhar feito das coisas que você curte. Você recebe um pedaço de alguma coisa e diz o que é, sozinho ou numa sala ao vivo em que cada um traz o próprio gosto.
 
-Música é a primeira mídia e a que funciona hoje: cole uma playlist do YouTube ou do Spotify, ouça um trecho e diga qual é. Séries, filmes e outras mídias são o próximo passo, e as salas, regras, pontos e dicas já estão aí pra elas usarem.
+Música é a primeira mídia: cole uma playlist do YouTube ou do Spotify, ouça um trecho e diga qual é. Filmes e séries têm um modo próprio, em que a cena aparece aos poucos. As salas, regras, pontos e dicas estão aí pra outras mídias usarem também.
 
 **Jogue: <https://cuebit.pages.dev>**
 
@@ -13,8 +13,8 @@ Música é a primeira mídia e a que funciona hoje: cole uma playlist do YouTube
 | | Situação |
 |---|---|
 | Música | dá pra jogar |
-| Séries e filmes | planejado |
-| Jogos, anime, imagens e o que mais der pra adivinhar por um pedaço | aberto a ideias |
+| Filmes e séries | dá pra jogar, com o [seu pacote de cenas](docs/scenes.md) |
+| Imagens e o que mais der pra adivinhar por um pedaço | aberto a ideias |
 
 Quer adicionar uma? O [docs/adding-media.md](docs/adding-media.md) (em inglês) mostra onde entra cada parte.
 
@@ -45,7 +45,7 @@ O site roda no Cloudflare Pages e a API num Worker com Durable Objects, os dois 
 ```sh
 pnpm exec wrangler login
 pnpm exec wrangler pages project create <nome> --production-branch main --force   # uma vez; sem --force o wrangler cria um Worker
-pnpm exec wrangler r2 bucket create cuebit-scenes   # uma vez, pros vídeos do modo de cenas
+pnpm exec wrangler r2 bucket create cuebit-scenes   # uma vez, pras cenas de filmes e séries
 pnpm run deploy
 ```
 
@@ -55,8 +55,8 @@ Se o seu login tem mais de uma conta na Cloudflare, coloque `CLOUDFLARE_ACCOUNT_
 
 | Quero | Comece por |
 |---|---|
-| adicionar séries, filmes ou outra mídia | [docs/adding-media.md](docs/adding-media.md) (em inglês) |
-| colocar cenas de filmes e séries | [docs/scenes.md](docs/scenes.md) (em inglês) |
+| adicionar outra mídia | [docs/adding-media.md](docs/adding-media.md) (em inglês) |
+| escolher as cenas de filmes e séries | [docs/scenes.md](docs/scenes.md) (em inglês) |
 | criar ou ajustar um modo | `shared/modes.ts` |
 | ler playlists de outro site | `worker/sources/` |
 | trocar as playlists da tela inicial | `shared/featured.ts` |

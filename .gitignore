@@ -6,5 +6,5 @@ worker/worker-configuration.d.ts
 .env
 .dev.vars
 
-# Clips are not ours to redistribute.
+# Clips and pictures are not ours to redistribute.
 /scenes
