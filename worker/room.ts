@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers'
-import { beginQuiz, deal, nextQuizEvent, quizView, reviewQuiz, sceneKey, solve, type QuizRound } from './quiz/index.ts'
+import { beginQuiz, deal, endQuiz, nextQuizEvent, quizView, reviewQuiz, sceneKey, solve, type QuizRound } from './quiz/index.ts'
 import { drawScenes } from './quiz/scenes.ts'
 import { categoryOf, isQuiz, CURSE_IDS, CURSES, LIVES, MODE_IDS, MODES, twistsFor, type Ask, type CurseId, type Mode, type Twist } from '../shared/modes.ts'
 import { shuffle } from '../shared/random.ts'
@@ -988,7 +988,9 @@ export class Room extends DurableObject<Env> {
         p.streak = result?.hit ? p.streak + 1 : 0
         if (result?.hit) p.hits++
       }
-      await this.schedule(s.settings.pause * 1000)
+      // One more second for the rest of the scene to download.
+      const rest = endQuiz(quiz)
+      await this.schedule(Math.max(s.settings.pause, rest && rest + 1) * 1000)
       return this.commit()
     }
     const round = s.rounds[s.cur]!

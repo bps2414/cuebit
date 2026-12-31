@@ -15,7 +15,9 @@ const run = promisify(execFile)
 const DIR = 'scenes'
 const OUT = join(DIR, '.pack')
 const BUCKET = 'cuebit-scenes'
-const SECONDS = 4
+/** What each clue shows, as in worker/quiz/scenes.ts. The reveal goes on up to MAX. */
+const CLUES = [2, 3, 4]
+const MAX = 15
 const remote = process.argv.includes('--remote')
 
 const stop = (msg) => {
@@ -84,21 +86,22 @@ async function pictures(s) {
 
 async function cut(s) {
   const { file, start } = s
-  const id = (s.id = idOf([file], start))
-  s.parts = ['1.jpg', '2.mp4', '3.mp4']
+  const id = (s.id = idOf([file], `${start} ${CLUES} ${MAX}`))
+  s.parts = ['1.mp4', '2.mp4', '3.mp4', '4.mp4']
   const to = (name) => join(OUT, id, name)
   mkdirSync(join(OUT, id), { recursive: true })
   const { stdout } = await run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file])
-  if (Number(stdout) - start < SECONDS - 0.1) throw new Error(`precisa de ${SECONDS} segundos depois do início`)
+  const left = Number(stdout) - start
+  if (left < CLUES.at(-1) - 0.1) throw new Error(`precisa de ${CLUES.at(-1)} segundos depois do início`)
+  s.length = Math.min(MAX, Math.floor(left * 10) / 10)
   const from = ['-v', 'error', '-y', '-ss', String(start), '-i', file]
   const small = 'scale=854:480:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1'
   // Titles and tags inside the file would give the answer away.
   const clean = ['-map', '0:v:0', '-map_metadata', '-1', '-map_chapters', '-1']
-  await run('ffmpeg', [...from, ...clean, '-frames:v', '1', '-vf', small, '-q:v', '4', to('1.jpg')])
-  for (const [name, length] of [['2.mp4', 2], ['3.mp4', SECONDS]]) {
+  for (const [i, length] of [...CLUES, s.length].entries()) {
     await run('ffmpeg', [
       ...from, ...clean, '-t', String(length), '-vf', small + ',fps=24,format=yuv420p',
-      '-c:v', 'libx264', '-preset', 'slow', '-crf', '27', '-movflags', '+faststart', to(name),
+      '-c:v', 'libx264', '-preset', 'slow', '-crf', '27', '-movflags', '+faststart', to(s.parts[i]),
     ])
   }
 }
@@ -121,7 +124,7 @@ try {
   stop(e.code === 'ENOENT' ? 'Instale o ffmpeg: https://ffmpeg.org/download.html' : `Parou aqui: ${e.message}`)
 }
 
-const pack = scenes.map(({ id, title, wrong, video, explanation, aliases }) => ({ id, title, wrong, stills: !video, explanation, aliases }))
+const pack = scenes.map(({ id, title, wrong, video, length, explanation, aliases }) => ({ id, title, wrong, stills: !video, length, explanation, aliases }))
 writeFileSync(join(OUT, 'pack.json'), JSON.stringify(pack))
 
 function upload(entries) {

@@ -8,16 +8,20 @@ interface Scene {
   wrong: string[]
   /** Three pictures instead of a video. */
   stills?: boolean
+  /** Videos only: seconds of the whole scene. */
+  length?: number
   explanation?: string
   aliases?: string[]
 }
 
 const PACK = 'pack.json'
 const VIDEO = [
-  { file: '1.jpg', kind: 'image', text: 'Um quadro da cena.' },
-  { file: '2.mp4', kind: 'video', text: 'A cena começa a andar.' },
-  { file: '3.mp4', kind: 'video', text: 'Um pedaço maior da cena.' },
+  { file: '1.mp4', kind: 'video', text: 'Os 2 primeiros segundos da cena.' },
+  { file: '2.mp4', kind: 'video', text: 'Os 3 primeiros segundos.' },
+  { file: '3.mp4', kind: 'video', text: 'Os 4 primeiros segundos.' },
 ] as const
+const SEEN = [2, 3, 4]
+const WHOLE = '4.mp4'
 const STILLS = [
   { file: '1.jpg', kind: 'image', text: 'Primeira imagem.' },
   { file: '2.jpg', kind: 'image', text: 'Outra imagem da mesma história.' },
@@ -25,7 +29,7 @@ const STILLS = [
 ] as const
 
 const isScene = (s: Partial<Scene> | null): s is Scene =>
-  !!s && /^[\w-]+$/.test(s.id ?? '') && !!s.title && Array.isArray(s.wrong) && new Set([s.title, ...s.wrong]).size === 4
+  !!s && /^[\w-]+$/.test(s.id ?? '') && !!s.title && (!!s.stills || Number(s.length) > 0) && Array.isArray(s.wrong) && new Set([s.title, ...s.wrong]).size === 4
 
 /**
  * Scenes live in a bucket, not in the code, so adding one needs no deploy.
@@ -33,7 +37,10 @@ const isScene = (s: Partial<Scene> | null): s is Scene =>
  */
 export async function drawScenes(bucket: R2Bucket, code: string, count: number, avoid: string[]) {
   const pack = await bucket.get(PACK)
-  const scenes = pack ? (await pack.json<Partial<Scene>[]>()).filter(isScene) : []
+  const all = pack ? (await pack.json<Partial<Scene>[]>()).filter(isScene) : []
+  // Pictures only fill in while there are not enough videos for a whole game.
+  const videos = all.filter((s) => !s.stills)
+  const scenes = new Set(videos.map((s) => s.title)).size >= count ? videos : all
   const seen = new Set(avoid)
   const fresh = shuffle(scenes).sort((a, b) => Number(seen.has(a.id)) - Number(seen.has(b.id)))
   // The same title twice in a game would give the second one away.
@@ -41,15 +48,24 @@ export async function drawScenes(bucket: R2Bucket, code: string, count: number, 
   const drawn = fresh.filter((s) => !titles.has(s.title) && titles.add(s.title)).slice(0, count)
   return drawn.map((s) => {
     const stages = (s.stills ? STILLS : VIDEO).map((stage) => ({ ...stage, token: crypto.randomUUID() }))
+    const files = stages.map(({ file, token }) => ({ token, key: `${s.id}/${file}` }))
+    let whole: Question['whole']
+    if (!s.stills) {
+      // After the clues, so sceneKey() keeps it closed until the reveal.
+      const token = crypto.randomUUID()
+      files.push({ token, key: `${s.id}/${WHOLE}` })
+      whole = { media: { kind: 'video', url: `/api/scenes/${code}/${token}` }, length: s.length!, seen: SEEN }
+    }
     const question: Question = {
       prompt: 'Que filme ou série é?',
       clues: stages.map(({ kind, text, token }) => ({ text, media: { kind, url: `/api/scenes/${code}/${token}` } })),
       options: [s.title, ...s.wrong],
       correct: 0,
       explanation: s.explanation ?? '',
+      whole,
       aliases: s.aliases,
     }
-    return { id: s.id, question, files: stages.map(({ file, token }) => ({ token, key: `${s.id}/${file}` })) }
+    return { id: s.id, question, files }
   })
 }
 

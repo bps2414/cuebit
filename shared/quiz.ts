@@ -9,6 +9,13 @@ export interface Clue {
   media: Media
 }
 
+/** The whole scene, for the reveal to go on from where the round stopped. */
+export interface Rest {
+  media: Media
+  /** Seconds. */
+  from: number
+}
+
 export interface Question {
   prompt: string
   /** Exactly 3, one every 5 seconds. */
@@ -16,6 +23,8 @@ export interface Question {
   options: string[]
   correct: number
   explanation: string
+  /** Videos only: the whole scene, and how many seconds of it each clue shows. */
+  whole?: { media: Media; length: number; seen: number[] }
   /** Optional aliases to mask in chat. */
   aliases?: string[]
 }
@@ -33,7 +42,7 @@ export interface QuizView extends Pick<Question, 'prompt' | 'clues' | 'options'>
   /** What a right answer is worth now. */
   value: number
   mine?: number
-  answer?: Pick<Question, 'correct' | 'explanation'> & { results: Record<number, Result>; until: number }
+  answer?: Pick<Question, 'correct' | 'explanation'> & { rest?: Rest; results: Record<number, Result>; until: number }
 }
 
 export interface QuizReview {

@@ -8,6 +8,8 @@ export interface QuizRound {
   startAt: number
   endsAt: number
   results: Record<number, Result>
+  /** The last clue that was out when the round ended. */
+  last: number
   /** Where the file of each clue really is. Never leaves the server. */
   files: { token: string; key: string }[]
 }
@@ -16,7 +18,7 @@ export function deal(q: Question, files: QuizRound['files']): QuizRound {
   const order = shuffle(q.options.map((_, i) => i))
   return {
     question: { ...q, options: order.map((i) => q.options[i]!), correct: order.indexOf(q.correct) },
-    startAt: 0, endsAt: 0, results: {}, files,
+    startAt: 0, endsAt: 0, results: {}, last: 0, files,
   }
 }
 
@@ -47,14 +49,23 @@ export function solve(r: QuizRound, n: number, choice: number, now: number) {
   return true
 }
 
+/** Closes the round. Gives how many seconds are left of the scene, for the reveal to wait for them. */
+export function endQuiz(r: QuizRound) {
+  r.last = step(r, Date.now())
+  const { whole } = r.question
+  return whole ? Math.max(0, whole.length - whole.seen[r.last]!) : 0
+}
+
 export function quizView(r: QuizRound, i: number, me: number, reveal: boolean, until: number): QuizView {
   const q = r.question
-  const at = step(r, Date.now())
+  const at = reveal ? r.last : step(r, Date.now())
+  const rest = q.whole && { media: q.whole.media, from: q.whole.seen[at]! }
   return {
     i, startAt: r.startAt, endsAt: r.endsAt, prompt: q.prompt, options: q.options,
-    clues: reveal ? q.clues : q.clues.slice(0, at + 1),
+    // Pictures all show on the reveal; a video stays where it stopped, and goes on.
+    clues: reveal && !q.whole ? q.clues : q.clues.slice(0, at + 1),
     value: cluePoints[at]!, mine: r.results[me]?.choice,
-    answer: reveal ? { correct: q.correct, explanation: q.explanation, results: r.results, until } : undefined,
+    answer: reveal ? { correct: q.correct, explanation: q.explanation, rest, results: r.results, until } : undefined,
   }
 }
 

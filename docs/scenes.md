@@ -3,7 +3,7 @@
 "Que cena é essa?" (`cena`) is the one mode for both: films and series are drawn together. A round has three stages, worth 1000, 700 and 400 points, made of either
 
 - **three pictures** of the same film or series, or
-- **one video**: a still, then 2 seconds, then 4, without sound.
+- **one video**, without sound: its first 2 seconds, then 3, then 4. The reveal goes on from where the round stopped, up to second 15, and waits for the scene to end.
 
 The code has no pictures or clips in it. They come from a pack each site uploads to its own bucket.
 
@@ -29,11 +29,11 @@ You need [ffmpeg](https://ffmpeg.org/download.html). Describe the scenes in `sce
 |---|---|
 | `imdb` and `episodes` | the picture of each episode on [TVmaze](https://www.tvmaze.com/api), no key. Put the hardest first |
 | `imdb` alone | the film's first three pictures without writing on [TMDB](https://developer.themoviedb.org/docs/faq). `pictures` may name three others by their `file_path` |
-| `file` | your video in `scenes/`. `start` needs 4 seconds after it. It wins over the pictures when both are there |
+| `file` | your video in `scenes/`. `start` is where the scene begins. It needs 4 seconds after it, better 8 to 15, so that the reveal has something left to show. It wins over the pictures when both are there |
 
 For films, ask for a free key in your TMDB account settings, under API, and put it in `.env`, which Git ignores too: `TMDB_KEY=...`. Entries that lack a key or a video are skipped, so the list can be written first.
 
-A game has 5 or 10 rounds and never repeats a title, so have at least 10 different ones. Avoid titles and logos on the picture. Then:
+A game has 5 or 10 rounds and never repeats a title, so have at least 10 different ones. When there are enough videos for the whole game it uses only them; until then, pictures are mixed in. Avoid titles and logos on the picture. Then:
 
 ```sh
 pnpm run scenes             # to the simulated bucket that dev:api uses

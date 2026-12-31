@@ -49,7 +49,7 @@
         · +{formatNum(result?.points ?? 0)} pts
       </p>
       <h1>{r.options[r.answer.correct]}</h1>
-      <Scene media={scene.media} alt={scene.text} />
+      <Scene media={scene.media} rest={r.answer.rest} alt={r.answer.rest ? 'A cena continua.' : scene.text} />
       {#if r.answer.explanation}<p>{r.answer.explanation}</p>{/if}
       {#if result && !result.hit}<small>Seu palpite foi {r.options[result.choice]}.</small>{/if}
       {#if snap.solo || snap.host === snap.me}
