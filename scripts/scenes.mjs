@@ -84,13 +84,13 @@ async function pictures(s) {
 }
 
 async function cut(s) {
-  const { file, start, title } = s
+  const { file, start } = s
   const id = (s.id = idOf([file], start))
   s.parts = ['1.jpg', '2.mp4', '3.mp4']
   const to = (name) => join(OUT, id, name)
   mkdirSync(join(OUT, id), { recursive: true })
   const { stdout } = await run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file])
-  if (Number(stdout) - start < SECONDS - 0.1) throw new Error(`${title}: precisa de ${SECONDS} segundos depois do início`)
+  if (Number(stdout) - start < SECONDS - 0.1) throw new Error(`precisa de ${SECONDS} segundos depois do início`)
   const from = ['-v', 'error', '-y', '-ss', String(start), '-i', file]
   const small = 'scale=854:480:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1'
   // Titles and tags inside the file would give the answer away.
@@ -105,11 +105,19 @@ async function cut(s) {
 }
 
 try {
-  // ffmpeg already uses every core, so one scene at a time.
-  for (const [i, s] of scenes.entries()) {
-    console.log(`[${i + 1}/${scenes.length}] ${s.title}`)
-    await (s.video ? cut(s) : pictures(s))
+  let done = 0
+  const make = async (s, how) => {
+    await how(s).catch((e) => {
+      throw e.code === 'ENOENT' ? e : new Error(`${s.title}: ${e.message}`)
+    })
+    console.log(`[${++done}/${scenes.length}] ${s.title}`)
   }
+  // Pictures mostly wait for the network. For videos ffmpeg already uses every core, so one at a time.
+  const stills = scenes.filter((s) => !s.video)
+  await Promise.all([1, 2, 3].map(async () => {
+    for (let s; (s = stills.shift()); ) await make(s, pictures)
+  }))
+  for (const s of scenes) if (s.video) await make(s, cut)
 } catch (e) {
   stop(e.code === 'ENOENT' ? 'Instale o ffmpeg: https://ffmpeg.org/download.html' : `Parou aqui: ${e.message}`)
 }

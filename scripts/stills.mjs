@@ -17,10 +17,10 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 
 async function get(url, headers = {}) {
   for (let tries = 0; ; tries++) {
-    const res = await fetch(url, { headers, signal: AbortSignal.timeout(20_000) })
-    if (res.ok) return res
-    // TVmaze allows about 20 calls every 10 seconds.
-    if (res.status !== 429 || tries === 4) throw new Error(`${new URL(url).host} respondeu ${res.status}`)
+    const res = await fetch(url, { headers, signal: AbortSignal.timeout(20_000) }).catch(() => null)
+    if (res?.ok) return res
+    // TVmaze allows about 20 calls every 10 seconds, and a connection may drop.
+    if ((res && res.status !== 429) || tries === 4) throw new Error(`${new URL(url).host} ${res ? 'respondeu ' + res.status : 'não respondeu'}`)
     await wait(3000)
   }
 }
@@ -40,6 +40,7 @@ async function film({ imdb, pictures }) {
   const { backdrops } = await tmdb(`/movie/${found.id}/images?include_image_language=null`)
   const paths = pictures ?? backdrops.slice(0, 3).map((b) => b.file_path)
   return {
+    names: [found.title, found.original_title],
     urls: paths.map((p) => `https://image.tmdb.org/t/p/w1280${p}`),
     credit: {
       text: 'Imagens: TMDB. Este jogo usa a API do TMDB, mas não é endossado nem certificado pelo TMDB.',
@@ -62,7 +63,7 @@ async function series({ imdb, episodes }) {
 /** Downloads once; the folder is the cache. */
 export async function fetchStills(entry, dir) {
   const files = [1, 2, 3].map((n) => join(dir, `${n}.jpg`))
-  const { urls, credit } = await (entry.episodes ? series(entry) : film(entry))
+  const { urls, credit, names = [] } = await (entry.episodes ? series(entry) : film(entry))
   if (urls.length !== 3) throw new Error('precisa de três imagens')
   // Changing the choice in the list must bring the new pictures.
   const from = join(dir, 'from.json')
@@ -71,6 +72,12 @@ export async function fetchStills(entry, dir) {
     mkdirSync(dir, { recursive: true })
     await Promise.all(urls.map(async (url, i) => writeFileSync(files[i], Buffer.from(await (await get(url)).arrayBuffer()))))
     writeFileSync(from, JSON.stringify(urls))
+  }
+  // Film pictures go out untouched, and some carry a caption with the title inside the file.
+  const hidden = names.map((n) => n.toLowerCase().replace(/^the /, '')).filter((n) => n.length > 4)
+  for (const [i, f] of files.entries()) {
+    const inside = readFileSync(f, 'latin1').toLowerCase()
+    if (hidden.some((n) => inside.includes(n))) throw new Error(`a imagem ${i + 1} traz o título dentro do arquivo, escolha outra em "pictures"`)
   }
   return { files, credit }
 }

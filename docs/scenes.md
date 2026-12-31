@@ -46,7 +46,7 @@ Each run replaces the list of what can be drawn. Files of scenes you removed sta
 
 There is no login: whoever opens the site can play the pack and save what they see. Upload only what you may show to the public, and do not commit it.
 
-An API giving you a picture does not give you the rights to it. TVmaze asks for a link back. TMDB is free for non-commercial use, asks for its notice and logo, does not allow changed versions, and limits keeping its content to 6 months. The reveal shows the notice and the link; the TMDB logo is still to be added before a pack with films goes public.
+An API giving you a picture does not give you the rights to it. TVmaze asks for a link back. TMDB is free for non-commercial use, asks for its notice and logo, does not allow changed versions, and limits keeping its content to 6 months. A picture whose file carries the title inside is refused, since it goes out unchanged: name another in `pictures`. The reveal shows the notice and the link; the TMDB logo is still to be added before a pack with films goes public.
 
 ## How the answer stays hidden
 
