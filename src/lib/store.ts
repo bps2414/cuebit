@@ -50,6 +50,9 @@ export function suggestion(id: ModeId, solo: boolean): ModeId | undefined {
 }
 export const loadVolume = () => read('volume', 0.7)
 export const saveVolume = (v: number) => write('volume', v)
+/** Scene rounds: this device was asked to stay quiet. */
+export const loadQuiet = () => read('quiet', false)
+export const saveQuiet = (quiet: boolean) => write('quiet', quiet)
 
 /** The room to offer a way back to. */
 export const loadRoom = () => read('room', '')

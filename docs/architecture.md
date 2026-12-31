@@ -50,3 +50,5 @@ A mode in `shared/modes.ts` is a **rule** (how points work, handled in `reveal()
 - clips are decoded and reversed before the round, and dropped from memory when it is over;
 - `revive()` notices an audio clock that froze and replaces the context;
 - `lite` turns off blurs and the pulse when the device is slow.
+
+The scene rounds have a soundtrack; the song modes never do. `src/lib/score.ts` has it as notes and renders each piece into a buffer with oscillators, so there is no audio file and no license to look after. A round is six bars of 2.5 seconds: every clue brings in more instruments, which only works while a clue lasts 5 seconds (`STEP_MS`). `syncScore()` picks the piece and starts it where the round is by now. Only the host's device plays it, unless someone turns on theirs.

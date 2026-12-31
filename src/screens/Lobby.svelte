@@ -14,6 +14,7 @@
   import ModePicker from '../lib/ModePicker.svelte'
   import SettingsPicker from '../lib/SettingsPicker.svelte'
   import { loadLists, saveLists } from '../lib/store.ts'
+  import Volume from '../lib/Volume.svelte'
 
   let { game, snap, go, onreview }: { game: Game; snap: Snapshot; go: (to: string) => void; onreview?: () => void } = $props()
 
@@ -91,6 +92,9 @@
 
 <svelte:window onkeydown={keys} />
 
+{#snippet volume()}
+  {#if quiz}<Volume on={game.hears(snap)} onswitch={(on) => game.setSound(on)} />{/if}
+{/snippet}
 {#snippet invite()}
   <div class="invite">
     <div>
@@ -171,6 +175,7 @@
       <div class="top">
         <button class="icon-btn" onclick={() => go('/')} aria-label="Sair da sala"><Icon name="back" /></button>
         <p>Combinem a categoria e o modo. Tudo que alguém muda aparece pra todos.</p>
+        {@render volume()}
       </div>
       <ModePicker room value={snap.settings.mode} onpick={(mode) => game.send({ t: 'settings', settings: { mode } })} />
       {#if !quiz}{@render playlists()}{/if}
@@ -203,6 +208,8 @@
     <header>
       <div class="bar-top">
         <button class="icon-btn" onclick={() => go('/')} aria-label="Sair da sala"><Icon name="back" /></button>
+        <span class="gap"></span>
+        {@render volume()}
         <button class="chat-pill" onclick={() => game.setChatOpen(true)} aria-label="Abrir chat da sala">
           <Icon name="chat" size={19} />
           <span>Chat</span>
@@ -237,6 +244,9 @@
   }
   .bar-top > .icon-btn {
     margin-left: -12px;
+  }
+  .gap {
+    flex: 1;
   }
   .chat-pill {
     display: inline-flex;

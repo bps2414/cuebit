@@ -6,6 +6,7 @@
   import Icon from '../lib/Icon.svelte'
   import Scene from '../lib/Scene.svelte'
   import { topicOf } from '../lib/topics.ts'
+  import Volume from '../lib/Volume.svelte'
 
   let { game, snap, go }: { game: Game; snap: Snapshot; go: (to: string) => void } = $props()
   const r = $derived(snap.quiz!)
@@ -37,6 +38,7 @@
     <button class="icon-btn" aria-label="Voltar ao início" onclick={() => go('/')}><Icon name="back" /></button>
     <div><small>{categoryOf(mode)} · {r.i + 1} de {snap.total}</small><b>{MODES[mode].name}</b></div>
     <strong class="num">{formatNum(me.score)} pts</strong>
+    <Volume on={game.hears(snap)} onswitch={(on) => game.setSound(on)} />
     {#if !snap.solo && snap.me === snap.host}
       <button class="lobby" onclick={() => game.send({ t: 'lobby' })}>Lobby</button>
     {/if}
