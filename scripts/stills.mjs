@@ -56,21 +56,22 @@ async function series({ imdb, episodes }) {
   return { urls }
 }
 
-/** Downloads once; the folder is the cache. */
+/** Asks and downloads once; the folder is the cache. Changing the choice in the list brings new pictures. */
 export async function fetchStills(entry, dir) {
   const files = [1, 2, 3].map((n) => join(dir, `${n}.jpg`))
-  const { urls, names = [] } = await (entry.episodes ? series(entry) : film(entry))
-  if (urls.length !== 3) throw new Error('precisa de três imagens')
-  // Changing the choice in the list must bring the new pictures.
   const from = join(dir, 'from.json')
-  const same = existsSync(from) && readFileSync(from, 'utf8') === JSON.stringify(urls)
-  if (!same || !files.every((f) => existsSync(f))) {
+  const choice = JSON.stringify(entry.episodes ?? entry.pictures ?? 'first')
+  let saved = existsSync(from) && files.every((f) => existsSync(f)) ? JSON.parse(readFileSync(from, 'utf8')) : null
+  if (saved?.choice !== choice) {
+    const { urls, names = [] } = await (entry.episodes ? series(entry) : film(entry))
+    if (urls.length !== 3) throw new Error('precisa de três imagens')
     mkdirSync(dir, { recursive: true })
     await Promise.all(urls.map(async (url, i) => writeFileSync(files[i], Buffer.from(await (await get(url)).arrayBuffer()))))
-    writeFileSync(from, JSON.stringify(urls))
+    saved = { choice, names }
+    writeFileSync(from, JSON.stringify(saved))
   }
   // Film pictures go out untouched, and some carry a caption with the title inside the file.
-  const hidden = names.map((n) => n.toLowerCase().replace(/^the /, '')).filter((n) => n.length > 4)
+  const hidden = saved.names.map((n) => n.toLowerCase().replace(/^the /, '')).filter((n) => n.length > 4)
   for (const [i, f] of files.entries()) {
     const inside = readFileSync(f, 'latin1').toLowerCase()
     if (hidden.some((n) => inside.includes(n))) throw new Error(`a imagem ${i + 1} traz o título dentro do arquivo, escolha outra em "pictures"`)

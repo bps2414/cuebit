@@ -40,7 +40,7 @@ pnpm run scenes             # to the simulated bucket that dev:api uses
 pnpm run scenes --remote    # to the real one
 ```
 
-Each run replaces the list of what can be drawn. Files of scenes you removed stay in the bucket, unused.
+Pictures are downloaded once and kept in `scenes/.stills`; choosing others in the list brings the new ones. Each run replaces the list of what can be drawn. Files of scenes you removed stay in the bucket, unused.
 
 ## Rights
 
