@@ -64,7 +64,7 @@ Pictures are downloaded once and kept in `scenes/.stills`; choosing others in th
 
 There is no login: whoever opens the site can play the pack and save what they see. Upload only what you may show to the public, and do not commit it.
 
-An API giving you a picture does not give you the rights to it. TVmaze asks for a link back. TMDB is free for non-commercial use, asks for its notice and logo, does not allow changed versions, and limits keeping its content to 6 months. A picture whose file carries the title inside is refused, since it goes out unchanged: name another in `pictures`. IGDB is free for non-commercial use and allows keeping copies; the screenshots still belong to the studios. The home screen has the notice and the links, under "Créditos das imagens"; the TMDB logo is still to be added before a pack with films goes public.
+An API giving you a picture does not give you the rights to it. TVmaze asks for a link back. TMDB is free for non-commercial use, asks for its notice and logo, does not allow changed versions, and limits keeping its content to 6 months. A picture whose file carries the title inside is refused, since it goes out unchanged: name another in `pictures`. IGDB is free for non-commercial use and allows keeping copies; the screenshots still belong to the studios. The home screen has the notice, the links and the TMDB logo, under "Créditos das imagens".
 
 ## How the answer stays hidden
 

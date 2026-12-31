@@ -84,6 +84,7 @@
           Filmes: <a href="https://www.themoviedb.org" target="_blank" rel="noreferrer">TMDB</a>. Este jogo usa a API do TMDB, mas não é
           endossado nem certificado pelo TMDB.
         </p>
+        <a class="tmdb" href="https://www.themoviedb.org" target="_blank" rel="noreferrer"><img src="/tmdb.svg" alt="TMDB" width="108" height="14" /></a>
       {/if}
     </details>
   {/if}
@@ -147,6 +148,8 @@
   details { color: var(--soft); font-size: .8125rem }
   summary { width: fit-content; padding: 12px 0; cursor: pointer }
   details p { max-width: 60ch }
+  .tmdb { display: inline-block; padding: 12px 0 }
+  .tmdb img { display: block }
   @media (min-width: 1200px) {
     .topics button { flex-direction: row; gap: 9px; min-height: 56px }
   }
