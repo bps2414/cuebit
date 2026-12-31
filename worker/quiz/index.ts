@@ -54,7 +54,7 @@ export function quizView(r: QuizRound, i: number, me: number, reveal: boolean, u
     i, startAt: r.startAt, endsAt: r.endsAt, prompt: q.prompt, options: q.options,
     clues: reveal ? q.clues : q.clues.slice(0, at + 1),
     value: cluePoints[at]!, mine: r.results[me]?.choice,
-    answer: reveal ? { correct: q.correct, explanation: q.explanation, credit: q.credit, results: r.results, until } : undefined,
+    answer: reveal ? { correct: q.correct, explanation: q.explanation, results: r.results, until } : undefined,
   }
 }
 

@@ -70,6 +70,17 @@
     <b>{shown.name}{shown.name.endsWith('?') ? '' : '.'}</b> {shown.text}
     {#if !shown.solo}<span><Icon name="people" size={18} /> Só em sala</span>{/if}
   </p>
+  {#if isQuiz(value) && !room}
+    <!-- TVmaze and TMDB require this somewhere in the app. -->
+    <details>
+      <summary>Créditos das imagens</summary>
+      <p>
+        Séries: <a href="https://www.tvmaze.com" target="_blank" rel="noreferrer">TVmaze</a>.
+        Filmes: <a href="https://www.themoviedb.org" target="_blank" rel="noreferrer">TMDB</a>. Este jogo usa a API do TMDB, mas não é
+        endossado nem certificado pelo TMDB.
+      </p>
+    </details>
+  {/if}
   {#if ids.length > 1}<button type="button" class="explore" aria-expanded={expanded} onclick={() => (expanded = !expanded)}>
     <Icon name={expanded ? 'back' : 'plus'} size={18} />
     {expanded ? 'Voltar aos destaques' : 'Explorar modos (' + ids.length + ')'}
@@ -123,6 +134,9 @@
   .featured.names button { font-size: clamp(1.3rem, 4vw, 1.875rem) }
   .names button :global(svg) { margin-left: 5px }
   .about { margin-top: 12px }
+  details { color: var(--soft); font-size: .8125rem }
+  summary { width: fit-content; padding: 12px 0; cursor: pointer }
+  details p { max-width: 60ch }
   @media (min-width: 1200px) {
     .topics button { flex-direction: row; gap: 9px; min-height: 56px }
   }

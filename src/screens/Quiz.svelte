@@ -52,7 +52,6 @@
       <Scene media={scene.media} alt={scene.text} />
       {#if r.answer.explanation}<p>{r.answer.explanation}</p>{/if}
       {#if result && !result.hit}<small>Seu palpite foi {r.options[result.choice]}.</small>{/if}
-      {#if r.answer.credit}<small><a href={r.answer.credit.url} target="_blank" rel="noreferrer">{r.answer.credit.text}</a></small>{/if}
       {#if snap.solo || snap.host === snap.me}
         <button class="btn main" onclick={() => game.send({ t: 'next', i: r.i })}>
           {r.i + 1 === snap.total ? 'Ver resultado' : 'Próxima rodada'} <Icon name="next" />

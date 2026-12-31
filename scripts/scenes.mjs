@@ -70,9 +70,8 @@ const idOf = (files, extra) => {
 }
 
 async function pictures(s) {
-  const { files, credit } = await fetchStills(s, join(DIR, '.stills', s.imdb))
+  const files = await fetchStills(s, join(DIR, '.stills', s.imdb))
   s.id = idOf(files, 'stills')
-  s.credit = credit
   s.parts = ['1.jpg', '2.jpg', '3.jpg']
   mkdirSync(join(OUT, s.id), { recursive: true })
   for (const [i, name] of s.parts.entries()) {
@@ -122,7 +121,7 @@ try {
   stop(e.code === 'ENOENT' ? 'Instale o ffmpeg: https://ffmpeg.org/download.html' : `Parou aqui: ${e.message}`)
 }
 
-const pack = scenes.map(({ id, title, wrong, video, explanation, credit, aliases }) => ({ id, title, wrong, stills: !video, explanation, credit, aliases }))
+const pack = scenes.map(({ id, title, wrong, video, explanation, aliases }) => ({ id, title, wrong, stills: !video, explanation, aliases }))
 writeFileSync(join(OUT, 'pack.json'), JSON.stringify(pack))
 
 function upload(entries) {

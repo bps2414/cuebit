@@ -1,4 +1,4 @@
-import type { Credit, Question } from '../../shared/quiz.ts'
+import type { Question } from '../../shared/quiz.ts'
 import { shuffle } from '../../shared/random.ts'
 
 /** One entry of the pack that `scripts/scenes.mjs` uploads next to the files. */
@@ -9,7 +9,6 @@ interface Scene {
   /** Three pictures instead of a video. */
   stills?: boolean
   explanation?: string
-  credit?: Credit
   aliases?: string[]
 }
 
@@ -48,7 +47,6 @@ export async function drawScenes(bucket: R2Bucket, code: string, count: number, 
       options: [s.title, ...s.wrong],
       correct: 0,
       explanation: s.explanation ?? '',
-      credit: s.credit,
       aliases: s.aliases,
     }
     return { id: s.id, question, files: stages.map(({ file, token }) => ({ token, key: `${s.id}/${file}` })) }

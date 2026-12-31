@@ -1,6 +1,6 @@
 /**
  * Pictures of films (TMDB) and series (TVmaze) for entries of scenes/list.json that have no video.
- * Both are official public APIs. Their terms ask for the credit the reveal shows.
+ * Both are official public APIs. Their terms ask for the credits in src/lib/ModePicker.svelte.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -42,10 +42,6 @@ async function film({ imdb, pictures }) {
   return {
     names: [found.title, found.original_title],
     urls: paths.map((p) => `https://image.tmdb.org/t/p/w1280${p}`),
-    credit: {
-      text: 'Imagens: TMDB. Este jogo usa a API do TMDB, mas não é endossado nem certificado pelo TMDB.',
-      url: `https://www.themoviedb.org/movie/${found.id}`,
-    },
   }
 }
 
@@ -57,13 +53,13 @@ async function series({ imdb, episodes }) {
     if (!found?.image) throw new Error(`o TVmaze não tem imagem do episódio ${id}`)
     return found.image.original
   })
-  return { urls, credit: { text: 'Imagens: TVmaze', url: show.url } }
+  return { urls }
 }
 
 /** Downloads once; the folder is the cache. */
 export async function fetchStills(entry, dir) {
   const files = [1, 2, 3].map((n) => join(dir, `${n}.jpg`))
-  const { urls, credit, names = [] } = await (entry.episodes ? series(entry) : film(entry))
+  const { urls, names = [] } = await (entry.episodes ? series(entry) : film(entry))
   if (urls.length !== 3) throw new Error('precisa de três imagens')
   // Changing the choice in the list must bring the new pictures.
   const from = join(dir, 'from.json')
@@ -79,5 +75,5 @@ export async function fetchStills(entry, dir) {
     const inside = readFileSync(f, 'latin1').toLowerCase()
     if (hidden.some((n) => inside.includes(n))) throw new Error(`a imagem ${i + 1} traz o título dentro do arquivo, escolha outra em "pictures"`)
   }
-  return { files, credit }
+  return files
 }

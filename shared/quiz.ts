@@ -9,11 +9,6 @@ export interface Clue {
   media: Media
 }
 
-export interface Credit {
-  text: string
-  url: string
-}
-
 export interface Question {
   prompt: string
   /** Exactly 3, one every 5 seconds. */
@@ -21,7 +16,6 @@ export interface Question {
   options: string[]
   correct: number
   explanation: string
-  credit?: Credit
   /** Optional aliases to mask in chat. */
   aliases?: string[]
 }
@@ -39,7 +33,7 @@ export interface QuizView extends Pick<Question, 'prompt' | 'clues' | 'options'>
   /** What a right answer is worth now. */
   value: number
   mine?: number
-  answer?: Pick<Question, 'correct' | 'explanation' | 'credit'> & { results: Record<number, Result>; until: number }
+  answer?: Pick<Question, 'correct' | 'explanation'> & { results: Record<number, Result>; until: number }
 }
 
 export interface QuizReview {
