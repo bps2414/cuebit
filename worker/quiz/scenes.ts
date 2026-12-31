@@ -7,8 +7,10 @@ interface Scene {
   id: string
   title: string
   wrong: string[]
-  /** A video game: three crops of one picture. Without it, a film or a series. */
+  /** A video game: three crops of one picture. */
   game?: boolean
+  /** An anime. Without this or `game`, a film or a series. */
+  anime?: boolean
   /** Three pictures instead of a video. */
   stills?: boolean
   /** Videos only: seconds of the whole scene. */
@@ -43,6 +45,9 @@ const CROPS = [
 const isScene = (s: Partial<Scene> | null): s is Scene =>
   !!s && /^[\w-]+$/.test(s.id ?? '') && !!s.title && (!!s.stills || Number(s.length) > 0) && Array.isArray(s.wrong) && new Set([s.title, ...s.wrong]).size === 4
 
+/** Each category only draws its own: an anime never shows up among the series, nor a game among the films. */
+const belongs = (s: Scene, mode: QuizId) => (s.game ? mode === 'jogo' : s.anime ? mode === 'anime' : mode !== 'jogo' && mode !== 'anime')
+
 function emojiRound(s: Scene, code: string) {
   const file = s.poster ? 'poster.jpg' : s.stills ? '3.jpg' : null
   const token = crypto.randomUUID()
@@ -64,7 +69,7 @@ function emojiRound(s: Scene, code: string) {
  */
 export async function drawScenes(bucket: R2Bucket, mode: QuizId, code: string, count: number, avoid: string[]) {
   const pack = await bucket.get(PACK)
-  const all = pack ? (await pack.json<Partial<Scene>[]>()).filter(isScene).filter((s) => !!s.game === (mode === 'jogo')) : []
+  const all = pack ? (await pack.json<Partial<Scene>[]>()).filter(isScene).filter((s) => belongs(s, mode)) : []
   // Pictures only fill in while there are not enough videos for a whole game.
   const videos = all.filter((s) => !s.stills)
   const scenes = mode === 'emojis' ? all.filter((s) => s.emojis?.length === 3) : new Set(videos.map((s) => s.title)).size >= count ? videos : all
@@ -75,7 +80,7 @@ export async function drawScenes(bucket: R2Bucket, mode: QuizId, code: string, c
   const drawn = fresh.filter((s) => !titles.has(s.title) && titles.add(s.title)).slice(0, count)
   if (mode === 'emojis') return drawn.map((s) => emojiRound(s, code))
   return drawn.map((s) => {
-    const stages = (s.game ? CROPS : s.stills ? STILLS : VIDEO).map((stage) => ({ ...stage, token: crypto.randomUUID() }))
+    const stages = (!s.stills ? VIDEO : s.game ? CROPS : STILLS).map((stage) => ({ ...stage, token: crypto.randomUUID() }))
     const files = stages.map(({ file, token }) => ({ token, key: `${s.id}/${file}` }))
     let whole: Question['whole']
     if (!s.stills) {
@@ -85,7 +90,7 @@ export async function drawScenes(bucket: R2Bucket, mode: QuizId, code: string, c
       whole = { media: { kind: 'video', url: `/api/scenes/${code}/${token}` }, length: s.length!, seen: SEEN }
     }
     const question: Question = {
-      prompt: s.game ? 'Que jogo é?' : 'Que filme ou série é?',
+      prompt: s.game ? 'Que jogo é?' : s.anime ? 'Que anime é?' : 'Que filme ou série é?',
       clues: stages.map(({ kind, text, token }) => ({ text, media: { kind, url: `/api/scenes/${code}/${token}` } })),
       options: [s.title, ...s.wrong],
       correct: 0,

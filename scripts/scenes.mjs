@@ -1,5 +1,5 @@
 /**
- * Turns the videos and pictures listed in scenes/list.json into the pack the "cena", "emojis" and "jogo" modes play, and uploads it.
+ * Turns the videos and pictures listed in scenes/list.json into the pack the "cena", "emojis", "jogo" and "anime" modes play, and uploads it.
  *
  *   pnpm run scenes            to the simulated bucket that `pnpm run dev:api` uses
  *   pnpm run scenes --remote   to the real one, for everybody who opens the site
@@ -47,14 +47,21 @@ for (const s of list) {
   const name = s.title || s.file || '(sem título)'
   const file = join(DIR, s.file ?? '')
   const video = !!s.file && existsSync(file)
-  if (!video && !s.imdb && !s.shot) {
-    waiting.push(`${name}: falta ${s.file ?? 'o vídeo, o "imdb" ou o "shot"'}`)
+  if (!video && !s.imdb && !s.tvmaze && !s.shot) {
+    waiting.push(`${name}: falta ${s.file ?? 'o vídeo, o "imdb", o "tvmaze" ou o "shot"'}`)
+    continue
+  }
+  // Without episodes the pictures would come from TMDB, which has no TVmaze numbers and is not credited in the anime mode.
+  if (!video && !s.shot && !s.episodes && (s.anime || s.tvmaze)) {
+    problems.push(`${name}: "anime" e "tvmaze" precisam de "episodes"`)
     continue
   }
   if (!video && !s.shot && !s.episodes && !canFetchFilms) {
     waiting.push(`${name}: falta a chave do TMDB`)
     continue
   }
+  if (s.anime && s.shot) problems.push(`${name}: "anime" não combina com "shot"`)
+  if (s.emojis && (s.anime || s.shot)) problems.push(`${name}: "emojis" é só para filmes e séries`)
   const start = seconds(s.start)
   if (!Number.isFinite(start) || start < 0) problems.push(`${name}: "start" deve ser como 12 ou "1:02"`)
   if (!s.title || !Array.isArray(s.wrong) || new Set([s.title, ...s.wrong]).size !== 4 || s.wrong.length !== 3)
@@ -85,7 +92,7 @@ const idOf = (files, extra) => {
 }
 
 async function pictures(s) {
-  const files = await fetchStills(s, join(DIR, '.stills', s.imdb))
+  const files = await fetchStills(s, join(DIR, '.stills', s.imdb ?? `tvmaze-${s.tvmaze}`))
   s.id = idOf(files, 'stills')
   s.parts = ['1.jpg', '2.jpg', '3.jpg']
   mkdirSync(join(OUT, s.id), { recursive: true })
@@ -168,7 +175,7 @@ try {
   stop(e.code === 'ENOENT' ? 'Instale o ffmpeg: https://ffmpeg.org/download.html' : `Parou aqui: ${e.message}`)
 }
 
-const pack = scenes.map(({ id, title, wrong, shot, video, length, explanation, aliases, emojis, poster }) => ({ id, title, wrong, game: shot ? true : undefined, stills: !video, length, explanation, aliases, emojis, poster }))
+const pack = scenes.map(({ id, title, wrong, shot, anime, video, length, explanation, aliases, emojis, poster }) => ({ id, title, wrong, game: shot ? true : undefined, anime: anime ? true : undefined, stills: !video, length, explanation, aliases, emojis, poster }))
 writeFileSync(join(OUT, 'pack.json'), JSON.stringify(pack))
 
 function upload(entries) {

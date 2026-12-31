@@ -152,6 +152,16 @@ export const QUIZZES = {
     calm: true,
     twist: {},
   },
+  anime: {
+    category: 'Anime',
+    name: 'Que anime é esse?',
+    text: 'Três cenas do mesmo anime, da mais difícil pra mais fácil. Quanto antes você reconhecer, mais pontos.',
+    group: 'Anime',
+    rule: 'race',
+    solo: true,
+    calm: true,
+    twist: {},
+  },
 } satisfies Record<string, Mode & { category: string }>
 
 export const MODES = { ...MUSIC, ...QUIZZES }

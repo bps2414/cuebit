@@ -76,6 +76,8 @@
       <summary>Créditos das imagens</summary>
       {#if value === 'jogo'}
         <p>Capturas dos jogos: <a href="https://www.igdb.com" target="_blank" rel="noreferrer">IGDB</a>. Os jogos e as imagens são dos seus estúdios.</p>
+      {:else if value === 'anime'}
+        <p>Cenas dos animes: <a href="https://www.tvmaze.com" target="_blank" rel="noreferrer">TVmaze</a>. Os animes e as imagens são dos seus estúdios.</p>
       {:else}
         <p>
           Séries: <a href="https://www.tvmaze.com" target="_blank" rel="noreferrer">TVmaze</a>.
@@ -126,6 +128,10 @@
     border-color: currentColor;
   }
   .topics button:hover { background: var(--fill) }
+  @media (max-width: 540px) {
+    /* Four fit in a line when the longest one may take more room. */
+    .topics button { flex: auto; white-space: nowrap }
+  }
   .explore {
     display: flex;
     align-items: center;

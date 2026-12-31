@@ -1,5 +1,5 @@
 /**
- * Pictures of films (TMDB), series (TVmaze) and video games (IGDB) for entries of scenes/list.json that have no video.
+ * Pictures of films (TMDB), series and anime (TVmaze) and video games (IGDB) for entries of scenes/list.json that have no video.
  * All are official public APIs. Their terms ask for the credits in src/lib/ModePicker.svelte.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -58,12 +58,12 @@ async function film({ imdb, pictures }) {
   }
 }
 
-async function series({ imdb, episodes }) {
-  const show = await (await get(`https://api.tvmaze.com/lookup/shows?imdb=${imdb}`)).json()
-  const all = await (await get(`https://api.tvmaze.com/shows/${show.id}/episodes`)).json()
-  const urls = episodes.map((id) => {
-    const found = all.find((e) => `${e.season}x${e.number}` === id)
-    if (!found?.image) throw new Error(`o TVmaze não tem imagem do episódio ${id}`)
+async function series({ imdb, tvmaze, episodes }) {
+  const id = tvmaze ?? (await (await get(`https://api.tvmaze.com/lookup/shows?imdb=${imdb}`)).json()).id
+  const all = await (await get(`https://api.tvmaze.com/shows/${id}/episodes`)).json()
+  const urls = episodes.map((code) => {
+    const found = all.find((e) => `${e.season}x${e.number}` === code)
+    if (!found?.image) throw new Error(`o TVmaze não tem imagem do episódio ${code}`)
     return found.image.original
   })
   return { urls }

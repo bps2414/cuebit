@@ -4,7 +4,7 @@
 
 Um jogo de adivinhar feito das coisas que você curte. Você recebe um pedaço de alguma coisa e diz o que é, sozinho ou numa sala ao vivo em que cada um traz o próprio gosto.
 
-Música é a primeira mídia: cole uma playlist do YouTube ou do Spotify, ouça um trecho e diga qual é. Filmes e séries têm um modo próprio, em que a cena aparece aos poucos, e outro contado só com emojis. Jogos também têm o deles, começando por um detalhe. As salas, regras, pontos e dicas estão aí pra outras mídias usarem também.
+Música é a primeira mídia: cole uma playlist do YouTube ou do Spotify, ouça um trecho e diga qual é. Filmes e séries têm um modo próprio, em que a cena aparece aos poucos, e outro contado só com emojis. Jogos também têm o deles, começando por um detalhe, e animes também, com três cenas da mais difícil pra mais fácil. As salas, regras, pontos e dicas estão aí pra outras mídias usarem também.
 
 **Jogue: <https://cuebit.pages.dev>**
 
@@ -15,13 +15,14 @@ Música é a primeira mídia: cole uma playlist do YouTube ou do Spotify, ouça 
 | Música | dá pra jogar |
 | Filmes e séries | dá pra jogar, com o [seu pacote de cenas](docs/scenes.md) |
 | Jogos | dá pra jogar, com o mesmo pacote |
+| Anime | dá pra jogar, com o mesmo pacote |
 | Imagens e o que mais der pra adivinhar por um pedaço | aberto a ideias |
 
 Quer adicionar uma? O [docs/adding-media.md](docs/adding-media.md) (em inglês) mostra onde entra cada parte.
 
 ## O que tem
 
-- 23 modos: clássico, guarda ou arrisca, juntos, duas de uma vez, ao contrário, abafado, só capas, sem opções, sabotagem, sobrevivência e mais.
+- 24 modos: clássico, guarda ou arrisca, juntos, duas de uma vez, ao contrário, abafado, só capas, sem opções, sabotagem, sobrevivência e mais.
 - Salas de até 12 pessoas por código de 4 letras ou QR code, sem conta. O trecho chega junto pra todo mundo, ou toca só no aparelho de quem criou.
 - Layout próprio pra celular e pra computador, onde dá pra jogar tudo pelo teclado.
 - Celular fraco é detectado e recebe uma tela mais leve, que deixa o processador pro trecho.
@@ -46,7 +47,7 @@ O site roda no Cloudflare Pages e a API num Worker com Durable Objects, os dois 
 ```sh
 pnpm exec wrangler login
 pnpm exec wrangler pages project create <nome> --production-branch main --force   # uma vez; sem --force o wrangler cria um Worker
-pnpm exec wrangler r2 bucket create cuebit-scenes   # uma vez, pras cenas de filmes, séries e jogos
+pnpm exec wrangler r2 bucket create cuebit-scenes   # uma vez, pras cenas de filmes, séries, jogos e animes
 pnpm run deploy
 ```
 
@@ -57,7 +58,7 @@ Se o seu login tem mais de uma conta na Cloudflare, coloque `CLOUDFLARE_ACCOUNT_
 | Quero | Comece por |
 |---|---|
 | adicionar outra mídia | [docs/adding-media.md](docs/adding-media.md) (em inglês) |
-| escolher as cenas de filmes, séries e jogos | [docs/scenes.md](docs/scenes.md) (em inglês) |
+| escolher as cenas de filmes, séries, jogos e animes | [docs/scenes.md](docs/scenes.md) (em inglês) |
 | criar ou ajustar um modo | `shared/modes.ts` |
 | ler playlists de outro site | `worker/sources/` |
 | trocar as playlists da tela inicial | `shared/featured.ts` |
