@@ -1,4 +1,4 @@
-import type { QuizReview, QuizView } from './quiz.ts'
+import type { Media, QuizReview, QuizView } from './quiz.ts'
 import type { CurseId, ModeId, Twist } from './modes.ts'
 
 export interface ListSummary {
@@ -133,6 +133,8 @@ export interface Snapshot {
   lists: PublicList[]
   total: number
   quiz?: QuizView
+  /** While a quiz round loads: what to have ready before the clock starts, if anything. */
+  scene?: { i: number; media?: Media }
   review?: QuizReview[]
   round: PublicRound | null
   next: { preview: string; preview2: string | null } | null
@@ -168,8 +170,7 @@ export type ClientMsg =
   | { t: 'agree'; on: boolean }
   | { t: 'next'; i: number }
   | { t: 'again'; mode?: ModeId }
-  | { t: 'explore'; i: number; action: number }
-  | { t: 'solve'; i: number; choices: number[] }
+  | { t: 'solve'; i: number; choice: number }
   | { t: 'settings'; settings: Partial<Settings> }
   | { t: 'addList'; id: string }
   | { t: 'removeList'; id: string; owner: number }

@@ -151,7 +151,7 @@
             <li>
               <small>{i + 1}. {r.prompt}</small>
               <b>{r.answer}</b>
-              <p>{r.explanation}</p>
+              {#if r.explanation}<p>{r.explanation}</p>{/if}
               <span class={{ hit: r.results[snap.me]?.hit }}>+{formatNum(r.results[snap.me]?.points ?? 0)} pts</span>
             </li>
           {/each}

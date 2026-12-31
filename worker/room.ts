@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers'
-import { beginQuiz, drawQuiz, explore, nextQuizEvent, quizView, reviewQuiz, solve, type QuizRound } from './quiz/index.ts'
-import { categoryOf, isQuiz, CURSE_IDS, CURSES, LIVES, MODE_IDS, MODES, twistsFor, type Ask, type CurseId, type Mode, type Twist } from '../shared/modes.ts'
+import { beginQuiz, deal, endQuiz, nextQuizEvent, quizView, reviewQuiz, sceneKey, solve, type QuizRound } from './quiz/index.ts'
+import { drawScenes } from './quiz/scenes.ts'
+import { categoryOf, isQuiz, CURSE_IDS, CURSES, LIVES, MODE_IDS, MODES, twistsFor, type Ask, type CurseId, type Mode, type QuizId, type Twist } from '../shared/modes.ts'
 import { shuffle } from '../shared/random.ts'
 import {
   DEFAULT_SETTINGS,
@@ -230,6 +231,13 @@ export class Room extends DurableObject<Env> {
     super(ctx, env)
     // Rooms saved by an earlier version lack the newer settings.
     if (this.s) this.s.settings = { ...DEFAULT_SETTINGS, ...this.s.settings }
+    // Its mode may be gone too: back to the lobby, to pick another.
+    if (this.s && !MODE_IDS.includes(this.s.settings.mode)) {
+      this.s.settings.mode = DEFAULT_SETTINGS.mode
+      this.s.phase = 'lobby'
+      this.s.rounds = []
+      this.s.quizzes = undefined
+    }
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('hb', 'hb'))
   }
 
@@ -270,6 +278,13 @@ export class Room extends DurableObject<Env> {
       known: pid === s.creator || s.players.some((p) => p.pid === pid),
       players: this.here().filter((p) => p.pid !== pid).map((p) => p.name),
     }
+  }
+
+  scene(token: string): string | null {
+    const s = this.s
+    const quiz = s?.quizzes?.[s.cur]
+    if (!s || !quiz || (s.phase !== 'load' && s.phase !== 'play' && s.phase !== 'reveal')) return null
+    return sceneKey(quiz, token, s.phase)
   }
 
   async fetch(req: Request): Promise<Response> {
@@ -349,19 +364,11 @@ export class Room extends DurableObject<Env> {
         s.loaded.push(me.n)
         this.save()
         return this.maybeGo()
-      case 'explore':
       case 'solve': {
         const r = s.quizzes?.[s.cur]
         const now = Date.now()
         if (!r || s.phase !== 'play' || s.cur !== m.i || r.results[me.n] || now < r.startAt || now >= r.endsAt) return
-        if (m.t === 'explore') {
-          if (explore(r, me.n, m.action)) {
-            this.save()
-            this.send(ws, { t: 'state', s: this.snapshot(me, new Set(this.here().map((p) => p.n)), this.host()) })
-          }
-          return
-        }
-        if (!solve(r, me.n, m.choices, now)) return
+        if (!solve(r, me.n, m.choice, now)) return
         this.commit()
         return this.maybeReveal()
       }
@@ -536,7 +543,7 @@ export class Room extends DurableObject<Env> {
     const round = s.rounds[s.cur]
     const q = s.phase === 'play' ? s.quizzes?.[s.cur]?.question : undefined
     const candidates = q
-      ? [...q.options, ...(q.extra ?? []), ...(q.aliases ?? [])].map((title) => ({ title, artist: '' }))
+      ? [...q.options, ...(q.aliases ?? [])].map((title) => ({ title, artist: '' }))
       : (s.phase === 'load' || s.phase === 'play') && round
         ? [
             { title: round.track.title, artist: round.track.artist },
@@ -591,14 +598,23 @@ export class Room extends DurableObject<Env> {
     }
   }
 
+  private async drawScenes(mode: QuizId): Promise<QuizRound[]> {
+    const s = this.s!
+    const drawn = await drawScenes(this.env.SCENES, mode, s.code, s.settings.rounds, s.avoid)
+    if (drawn.length < s.settings.rounds) return []
+    const ids = drawn.map((d) => d.id)
+    s.avoid = [...s.avoid.filter((id) => !ids.includes(id)), ...ids].slice(-400 * MAX_PLAYERS)
+    return drawn.map(({ question, files }) => deal(question, files))
+  }
+
   /** Draws the whole game up front: tracks, twists and options. */
   private async build(): Promise<string | null> {
     const s = this.s!
     const modeId = s.settings.mode
     const mode: Mode = MODES[modeId]
     if (isQuiz(modeId)) {
-      const quizzes = drawQuiz(modeId, s.settings.rounds)
-      if (quizzes.length < s.settings.rounds) return 'Não há perguntas suficientes. Tente menos rodadas ou outro modo.'
+      const quizzes = await this.drawScenes(modeId)
+      if (!quizzes.length) return 'Ainda não há conteúdo suficiente para este modo. Tente menos rodadas.'
       s.quizzes = quizzes
       s.rounds = []
       s.spares = []
@@ -793,7 +809,8 @@ export class Room extends DurableObject<Env> {
     s.cur = i
     s.loaded = []
     if (s.quizzes) {
-      await this.schedule(i === 0 ? 3200 : 650)
+      // Scenes wait for everybody's download, as clips do.
+      await this.schedule(LOAD_MS)
       return this.commit()
     }
     await this.schedule(LOAD_MS + 4000)
@@ -857,9 +874,12 @@ export class Room extends DurableObject<Env> {
 
   private async maybeGo(gone?: WebSocket) {
     const s = this.s!
-    if (s.phase !== 'load' || !s.rounds[s.cur]?.preview) return
+    if (s.phase !== 'load' || !(s.quizzes || s.rounds[s.cur]?.preview)) return
     const here = this.here(gone)
-    if (here.length && here.every((p) => s.loaded.includes(p.n))) await this.go()
+    if (!here.length || !here.every((p) => s.loaded.includes(p.n))) return
+    if (!s.quizzes) return this.go()
+    // The first round leaves time to read what the mode is about.
+    await this.schedule(Math.min(s.deadline - Date.now(), s.cur === 0 ? 2500 : 300))
   }
 
   private async go() {
@@ -968,7 +988,9 @@ export class Room extends DurableObject<Env> {
         p.streak = result?.hit ? p.streak + 1 : 0
         if (result?.hit) p.hits++
       }
-      await this.schedule(s.settings.pause * 1000)
+      // One more second for the rest of the scene to download.
+      const rest = endQuiz(quiz)
+      await this.schedule(Math.max(s.settings.pause, rest && rest + 1) * 1000)
       return this.commit()
     }
     const round = s.rounds[s.cur]!
@@ -1161,6 +1183,7 @@ export class Room extends DurableObject<Env> {
       lists: s.lists,
       total: s.settings.mode === 'letras' ? Math.min(s.rounds.length, s.settings.rounds) : (s.quizzes ?? s.rounds).length,
       quiz: quiz && quizView(quiz, s.cur, me.n, s.phase === 'reveal', s.deadline),
+      scene: s.phase === 'load' && s.quizzes?.[s.cur] ? { i: s.cur, media: s.quizzes[s.cur]!.question.clues[0]!.media } : undefined,
       review: s.phase === 'end' ? s.quizzes?.map(reviewQuiz) : undefined,
       round: r && (r.preview || r.verses)
         ? {

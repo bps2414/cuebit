@@ -10,7 +10,7 @@
   const category = $derived(categoryOf(value))
   const ids = $derived(topicModes(category))
   const groups = $derived(isQuiz(value) ? [...new Set(ids.map((id) => MODES[id].group))] : GROUPS)
-  const featured = $derived<ModeId[]>(isQuiz(value) ? ids.slice(0, 2) : ['classico', 'artista'])
+  const featured = $derived<ModeId[]>(isQuiz(value) ? ids : ['classico', 'artista'])
   const recent = $derived(lastPlayed(category))
   const visible = $derived([...new Set([...featured, ...(recent ? [recent] : []), value])])
   const shown = $derived(MODES[peek && ids.includes(peek) ? peek : value])
@@ -47,8 +47,8 @@
     {/each}
   </div>
   <div class="top">
-    <h2>{expanded ? 'Todos os modos' : 'Em destaque'}</h2>
-    <button type="button" class="draw" disabled={!others.length} onclick={() => pick(others[Math.floor(Math.random() * others.length)]!)}>Sortear</button>
+    <h2>{expanded ? 'Todos os modos' : ids.length > 1 ? 'Em destaque' : 'Modo único'}</h2>
+    {#if ids.length > 1}<button type="button" class="draw" disabled={!others.length} onclick={() => pick(others[Math.floor(Math.random() * others.length)]!)}>Sortear</button>{/if}
   </div>
   {#if expanded}
     <div class="groups">
@@ -67,13 +67,30 @@
     </div>
   {/if}
   <p class="about" aria-live="polite">
-    <b>{shown.name}.</b> {shown.text}
+    <b>{shown.name}{shown.name.endsWith('?') ? '' : '.'}</b> {shown.text}
     {#if !shown.solo}<span><Icon name="people" size={18} /> Só em sala</span>{/if}
   </p>
-  <button type="button" class="explore" aria-expanded={expanded} onclick={() => (expanded = !expanded)}>
+  {#if isQuiz(value) && !room}
+    <!-- TVmaze and TMDB require this somewhere in the app. -->
+    <details>
+      <summary>Créditos das imagens</summary>
+      {#if value === 'jogo'}
+        <p>Capturas dos jogos: <a href="https://www.igdb.com" target="_blank" rel="noreferrer">IGDB</a>. Os jogos e as imagens são dos seus estúdios.</p>
+      {:else if value === 'anime'}
+        <p>Cenas dos animes: <a href="https://www.tvmaze.com" target="_blank" rel="noreferrer">TVmaze</a>. Os animes e as imagens são dos seus estúdios.</p>
+      {:else}
+        <p>
+          Séries: <a href="https://www.tvmaze.com" target="_blank" rel="noreferrer">TVmaze</a>.
+          Filmes: <a href="https://www.themoviedb.org" target="_blank" rel="noreferrer">TMDB</a>. Este jogo usa a API do TMDB, mas não é
+          endossado nem certificado pelo TMDB.
+        </p>
+      {/if}
+    </details>
+  {/if}
+  {#if ids.length > 1}<button type="button" class="explore" aria-expanded={expanded} onclick={() => (expanded = !expanded)}>
     <Icon name={expanded ? 'back' : 'plus'} size={18} />
     {expanded ? 'Voltar aos destaques' : 'Explorar modos (' + ids.length + ')'}
-  </button>
+  </button>{/if}
 </section>
 
 <style>
@@ -111,6 +128,10 @@
     border-color: currentColor;
   }
   .topics button:hover { background: var(--fill) }
+  @media (max-width: 540px) {
+    /* Four fit in a line when the longest one may take more room. */
+    .topics button { flex: auto; white-space: nowrap }
+  }
   .explore {
     display: flex;
     align-items: center;
@@ -123,6 +144,9 @@
   .featured.names button { font-size: clamp(1.3rem, 4vw, 1.875rem) }
   .names button :global(svg) { margin-left: 5px }
   .about { margin-top: 12px }
+  details { color: var(--soft); font-size: .8125rem }
+  summary { width: fit-content; padding: 12px 0; cursor: pointer }
+  details p { max-width: 60ch }
   @media (min-width: 1200px) {
     .topics button { flex-direction: row; gap: 9px; min-height: 56px }
   }

@@ -1,7 +1,8 @@
-import type { Twist } from '../../shared/modes.ts'
+import { isQuiz, type Twist } from '../../shared/modes.ts'
 import type { ChatMessage, ClientMsg, ServerMsg, Snapshot } from '../../shared/types.ts'
 import * as audio from './audio.ts'
-import { addHeard, loadHeard, playerId, rememberMode } from './store.ts'
+import { dropScenes, loadScene } from './scenes.ts'
+import { addHeard, loadHeard, loadQuiet, playerId, rememberMode, saveQuiet } from './store.ts'
 
 /** Mirrors a room: the server owns the rules, this keeps the snapshot, the clock and the music in step. */
 export class Game {
@@ -16,6 +17,8 @@ export class Game {
   /** Why a solo game could not start; stays until one does. */
   failed = $state('')
   closeCode = $state(0)
+  /** Scene rounds: what this device was told about its sound. Nothing means only the host's plays. */
+  private sound = $state<boolean | null>(loadQuiet() ? false : null)
   /** Last finished game, still readable from the lobby after a rematch was called. */
   lastEnd = $state.raw<Snapshot | null>(null)
   chat = $state.raw<ChatMessage[]>([])
@@ -79,8 +82,10 @@ export class Game {
     else this.ws.send('hb')
   }
   private wake = () => {
-    if (document.hidden || this.dead || this.status === 'closed') return
+    if (this.dead || this.status === 'closed') return
+    if (document.hidden) return this.syncMusic()
     audio.wake()
+    this.syncMusic()
     this.scheduleTick()
     this.retries = 0
     if (this.ws?.readyState !== WebSocket.OPEN) return this.reconnect()
@@ -229,9 +234,11 @@ export class Game {
     const outAt = s.players.find((p) => p.n === s.me)?.outAt ?? null
     if (s.phase === 'reveal' && before?.phase === 'play' && this.hears(s) && (outAt === null || outAt === s.round?.i)) {
       const a = s.round?.answer
-      if (s.quiz?.answer?.results[s.me]?.hit || (a && (a.picks[s.me]?.i === a.correct || (a.gains[s.me] ?? 0) > 0))) audio.sounds.right()
+      if (s.quiz) void audio.cue(s.quiz.answer?.results[s.me]?.hit ? 'right' : 'wrong')
+      else if (a && (a.picks[s.me]?.i === a.correct || (a.gains[s.me] ?? 0) > 0)) audio.sounds.right()
       else audio.sounds.wrong()
     }
+    if (s.phase === 'end' && before && before.phase !== 'end' && isQuiz(s.settings.mode) && this.hears(s)) void audio.cue('end')
     if (s.phase === 'reveal' && before?.phase !== 'reveal' && s.round?.answer) {
       const { song, second } = s.round.answer
       addHeard([song.vid, ...(second ? [second.vid] : [])])
@@ -244,6 +251,7 @@ export class Game {
     }
     this.scheduleTick()
     this.syncMusic()
+    this.syncScene()
   }
 
   /** Server time right now, for animations that run on their own. */
@@ -252,16 +260,29 @@ export class Game {
   }
 
   hears(s: Snapshot) {
-    return s.settings.sound === 'all' || s.solo || s.host === s.me
+    const mine = s.solo || s.host === s.me
+    // Background music from every phone in the living room would be a mess, so there it is one device unless asked.
+    return isQuiz(s.settings.mode) ? (this.sound ?? mine) : s.settings.sound === 'all' || mine
+  }
+
+  /** Scene rounds: turns the sound of this device on or off, whoever created the room. */
+  setSound(on: boolean) {
+    this.sound = on
+    saveQuiet(!on)
+    if (on) audio.unlock()
+    else audio.hush()
+    this.syncMusic()
   }
 
   private syncMusic() {
     const s = this.snap
+    if (s && isQuiz(s.settings.mode)) return this.syncScore(s)
     const r = s?.round
     if (!s || !r?.preview) {
       if (this.playing) audio.stop(0.8)
       this.playing = ''
       audio.keep([])
+      audio.compose([])
       return
     }
     const key = `${r.i}:${r.preview}`
@@ -296,6 +317,41 @@ export class Game {
       const start = r.twist.reverse ? Math.max(0, 29.5 - r.offset - heard) : r.offset
       void this.listen(want, urls, null, start, () => (Date.now() - from) / 1000, span)
     }
+  }
+
+  /** The soundtrack of the scene rounds: one piece while people gather, another that grows with each round. */
+  private syncScore(s: Snapshot) {
+    const hears = this.hears(s)
+    const q = s.phase === 'play' ? s.quiz : undefined
+    const gathering = s.phase === 'lobby' && !s.solo
+    if (hears) {
+      const i = (s.quiz ?? s.scene)?.i ?? 0
+      if (gathering) audio.compose(['lobby', 'round0', 'right', 'wrong'])
+      else if (s.phase === 'end') audio.compose(['end'])
+      else audio.compose([`round${i}`, 'right', 'wrong', ...(i + 1 < s.total ? [`round${i + 1}` as const] : []), 'end'])
+    }
+    // Nobody wants it to go on behind another app.
+    const piece = !hears || document.hidden ? null : q ? (`round${q.i}` as const) : gathering ? 'lobby' : null
+    const want = !piece ? '' : q ? `${piece}:${q.startAt}` : piece
+    if (this.playing === want) return
+    this.playing = want
+    if (piece) void audio.score(piece, () => (q ? (this.clock() - q.startAt) / 1000 : 0), !q)
+    else audio.stop(s.phase === 'reveal' ? 0.12 : 0.5)
+  }
+
+  private syncScene() {
+    if (!this.snap || !isQuiz(this.snap.settings.mode)) return
+    const next = this.snap.scene
+    // Rounds without a file have no address of their own to tell one game from the next.
+    if (!next) return void (this.readied = '')
+    const { i, media } = next
+    const key = media?.url ?? `round ${i}`
+    if (this.readied === key) return
+    this.readied = key
+    dropScenes()
+    if (!media) return this.send({ t: 'ready', i })
+    // Whoever cannot load it stays quiet: the room moves on by itself after a few seconds.
+    loadScene(media.url).then(() => this.send({ t: 'ready', i }), () => {})
   }
 
   private async listen(key: string, urls: string[], twist: Twist | null, start: number, elapsed: () => number, span: number, tries = 0) {
@@ -347,8 +403,11 @@ export class Game {
     document.removeEventListener('visibilitychange', this.wake)
     window.removeEventListener('online', this.wake)
     this.offAudio()
+    dropScenes()
     audio.stop()
+    audio.hush()
     audio.keep([])
+    audio.compose([])
     this.ws?.close(1000)
   }
 }

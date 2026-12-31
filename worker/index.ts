@@ -1,6 +1,7 @@
 import { DEFAULT_SETTINGS, type ListSummary } from '../shared/types.ts'
 import { FEATURED } from '../shared/featured.ts'
 import { cleanSettings, MAX_LISTS } from './room.ts'
+import { serveScene } from './quiz/scenes.ts'
 import { parseLink } from './sources/index.ts'
 
 export { Playlist } from './playlist.ts'
@@ -65,6 +66,11 @@ async function route(req: Request, env: Env): Promise<Response> {
         if (await env.ROOMS.getByName(code).create({ code, solo, pid, lists: strings, settings, avoid })) return Response.json({ code })
       }
       return fail('Não consegui criar a sala. Tente de novo.', 503)
+    }
+    case 'GET scenes/3': {
+      const code = path[1]!.toUpperCase()
+      const key = /^[A-Z]{4}$/.test(code) ? await env.ROOMS.getByName(code).scene(path[2]!) : null
+      return (await serveScene(env.SCENES, key)) ?? fail('Cena não encontrada.', 404)
     }
     case 'GET rooms/2':
     case 'GET rooms/3': {

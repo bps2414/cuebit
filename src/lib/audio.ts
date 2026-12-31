@@ -1,4 +1,5 @@
 import type { Twist } from '../../shared/modes.ts'
+import type { Piece } from './score.ts'
 import { loadVolume, saveVolume } from './store.ts'
 
 interface ActivePlayback {
@@ -301,6 +302,89 @@ export async function play(urls: string[], twist: Twist | null, start: number, e
   current = { srcs, gain, filter, startedAt: at }
   notifyPlay()
   return true
+}
+
+/** Plenty for these instruments, and a third less to render and to keep than what most devices play at. */
+const SCORE_RATE = 32_000
+const pieces = new Map<Piece, Promise<AudioBuffer | null>>()
+let writing: Promise<unknown> = Promise.resolve()
+
+/** Renders what comes next in the soundtrack, one piece at a time, and forgets the rest (about 4 MB each). */
+export function compose(names: Piece[]) {
+  for (const name of pieces.keys()) if (!names.includes(name)) pieces.delete(name)
+  for (const name of names) {
+    if (pieces.has(name)) continue
+    const job = writing.then(async () => {
+      // No longer wanted by the time its turn came.
+      if (pieces.get(name) !== job) return null
+      return (await import('./score.ts')).render(name, SCORE_RATE)
+    }).catch(() => {
+      pieces.delete(name)
+      return null
+    })
+    pieces.set(name, job)
+    writing = job
+  }
+}
+
+/** Plays a piece of the soundtrack from where it should be by now. Silence if it could not be made: the game goes on. */
+export async function score(name: Piece, elapsed: () => number, loop: boolean) {
+  const mine = ++turn
+  const clip = await pieces.get(name)
+  if (!clip || mine !== turn) return
+  const c = context()
+  stop(0.15)
+  const late = Math.max(0, elapsed())
+  if (!loop && late >= clip.duration) return
+  const gain = c.createGain()
+  const at = c.currentTime
+  gain.gain.setValueAtTime(0, at)
+  // On time, the first note keeps its attack; halfway through, it slips in.
+  gain.gain.linearRampToValueAtTime(1, at + (late > 0.3 ? 0.5 : 0.01))
+  gain.connect(out)
+  const src = c.createBufferSource()
+  src.buffer = clip
+  src.loop = loop
+  src.connect(gain)
+  src.start(at, late % clip.duration)
+  const group: ActivePlayback = { srcs: [src], gain, filter: null, startedAt: at }
+  src.onended = () => {
+    disconnectGroup(group)
+    if (current === group) current = null
+  }
+  current = group
+}
+
+let cued: { src: AudioBufferSourceNode; gain: GainNode } | null = null
+let cueTurn = 0
+/** A short piece on top of everything, such as the one for a right answer. */
+export async function cue(name: Piece) {
+  hush()
+  const mine = cueTurn
+  const asked = performance.now()
+  const clip = await pieces.get(name)
+  // Late, it would no longer belong to what is on screen.
+  if (!clip || mine !== cueTurn || !isRunning() || performance.now() - asked > 700) return
+  const c = context()
+  const gain = c.createGain()
+  const src = c.createBufferSource()
+  src.buffer = clip
+  src.connect(gain).connect(out)
+  src.onended = () => gain.disconnect()
+  src.start()
+  cued = { src, gain }
+}
+export function hush() {
+  cueTurn++
+  if (!ctx || !cued) return
+  const t = ctx.currentTime
+  cued.gain.gain.setTargetAtTime(0, t, 0.04)
+  try {
+    cued.src.stop(t + 0.2)
+  } catch {
+    // Already over, or left behind in a context that died.
+  }
+  cued = null
 }
 
 /** Loudness of the low end, 0 to 1, for the cover's pulse. */
