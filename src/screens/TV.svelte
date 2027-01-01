@@ -39,6 +39,33 @@
     const text = r.twist.ask === 'type' ? 'Acertou' : indices.map((i) => r.options[i]?.title).join(' + ')
     return { hit: pick.i === answer.correct, text, gain }
   }
+
+  // Older TV browsers only ship the webkit-prefixed fullscreen API.
+  const doc = document as Document & { webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => void }
+  const root = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void }
+  const canFull = !!(root.requestFullscreen || root.webkitRequestFullscreen)
+  const isFull = () => !!(doc.fullscreenElement ?? doc.webkitFullscreenElement)
+  let full = $state(isFull())
+
+  async function setFull(on: boolean) {
+    try {
+      if (on) await (root.requestFullscreen ? root.requestFullscreen() : root.webkitRequestFullscreen?.())
+      else await (doc.exitFullscreen ? doc.exitFullscreen() : doc.webkitExitFullscreen?.())
+    } catch {
+      if (on) game.say('Este navegador não deixou abrir em tela cheia.')
+    }
+  }
+
+  $effect(() => {
+    const sync = () => (full = isFull())
+    document.addEventListener('fullscreenchange', sync)
+    document.addEventListener('webkitfullscreenchange', sync)
+    return () => {
+      document.removeEventListener('fullscreenchange', sync)
+      document.removeEventListener('webkitfullscreenchange', sync)
+      if (isFull()) setFull(false)
+    }
+  })
 </script>
 
 <main>
@@ -51,6 +78,9 @@
       <Volume />
     {:else if snap.tvAudio === 'elsewhere'}
       <span>Som em outra TV</span>
+    {/if}
+    {#if canFull}
+      <button onclick={() => setFull(!full)}><Icon name={full ? 'shrink' : 'expand'} />{full ? 'Sair da tela cheia' : 'Tela cheia'}</button>
     {/if}
     <button onclick={() => go('/')}>Sair da TV <Icon name="x" /></button>
   </header>
