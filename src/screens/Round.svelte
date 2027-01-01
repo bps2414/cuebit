@@ -461,7 +461,11 @@
   </dialog>
 
   {#if !hears && !r.verses}
-    <p class="speaker"><Icon name="sound" size={18} />O som sai no aparelho de {nameOf(snap.host)}</p>
+    <p class="speaker"><Icon name="sound" size={18} />
+      {#if snap.tvAudio === 'waiting'}Reconecte a TV ou ative o som nela
+      {:else if snap.tvAudio}O som sai na TV
+      {:else}O som sai no aparelho de {nameOf(snap.host)}{/if}
+    </p>
   {:else if hears && game.silent && r.preview}
     <button class="btn main unmute" onclick={unlock}><Icon name="sound" />Toque para ouvir</button>
   {/if}

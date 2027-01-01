@@ -52,13 +52,15 @@
     formatList(list.length > 3 ? [...list.slice(0, 2), `mais ${list.length - 2}`] : list)
   const missing = $derived(here.filter((p) => !snap.lists.some((l) => l.owner === p.n)).map((p) => (p.n === snap.me ? 'você' : p.name)))
   const block = $derived(
-    here.length < 2
-      ? 'Mande o código pra alguém entrar.'
-      : !quiz && !snap.lists.length
-        ? 'Falta colocar uma playlist.'
-        : MODES[snap.settings.mode].rule === 'duel' && missing.length
-          ? `No Duelo de gostos cada um coloca a sua. Falta a de ${names(missing)}.`
-          : '',
+    snap.tvAudio === 'waiting'
+      ? 'Conecte a TV e ative o som nela ou mude a saída de som.'
+      : here.length < 2
+        ? 'Mande o código pra alguém entrar.'
+        : !quiz && !snap.lists.length
+          ? 'Falta colocar uma playlist.'
+          : MODES[snap.settings.mode].rule === 'duel' && missing.length
+            ? `No Duelo de gostos cada um coloca a sua. Falta a de ${names(missing)}.`
+            : '',
   )
 
   function toggle(l: ListSummary) {
@@ -95,7 +97,8 @@
 <svelte:window onkeydown={keys} />
 
 {#snippet volume()}
-  {#if quiz}<Volume on={game.hears(snap)} onswitch={(on) => game.setSound(on)} />{/if}
+  {#if snap.tvAudio}<span class="tv-audio"><Icon name="tv" size={18} /> Só na TV</span>
+  {:else if quiz}<Volume on={game.hears(snap)} onswitch={(on) => game.setSound(on)} />{/if}
 {/snippet}
 {#snippet invite()}
   <div class="invite">
@@ -106,7 +109,12 @@
       {#if onreview}<button class="btn" onclick={onreview}>Ver último resultado</button>{/if}
       <details>
         <summary><Icon name="tv" size={20} />Modo TV</summary>
-        <p>Na TV, abra {location.host}, digite <b>{snap.code}</b> e escolha <b>Sou a TV</b>. Ou envie o link direto. O som fica nos aparelhos de quem joga.</p>
+        <p>Na TV, abra {location.host}, digite <b>{snap.code}</b> e escolha <b>Sou a TV</b>. Ou envie o link direto.</p>
+        {#if snap.settings.mode === 'sabotagem'}
+          <p>Na Sabotagem cada um ouve um trecho diferente no próprio aparelho.</p>
+        {:else}
+          <p>Em “Onde sai o som”, escolha <b>Só na TV</b> para silenciar os celulares.</p>
+        {/if}
         <button class="btn" onclick={() => share(tvLink)}>{copied === tvLink ? 'Link copiado' : 'Enviar link da TV'}</button>
         <a href={tvLink} target="_blank" rel="noopener">Abrir em outra aba</a>
       </details>
@@ -256,6 +264,7 @@
   .gap {
     flex: 1;
   }
+  .tv-audio { display: flex; align-items: center; gap: 6px; white-space: nowrap }
   .chat-pill {
     display: inline-flex;
     align-items: center;

@@ -44,24 +44,22 @@ export class Game {
   private beat = 0
   private pulse = 0
   private preloadTimer = 0
-  private offAudio?: () => void
+  private offAudio: () => void
 
   constructor(
     readonly code: string,
     private readonly name: string | null,
   ) {
-    if (name !== null) {
-      this.offAudio = audio.onAudioState(() => {
-        const running = audio.isRunning()
-        const wasSilent = this.silent
-        this.silent = !running
-        if (running && wasSilent && this.playing) this.replay()
-      })
-      this.silent = !audio.isRunning()
-      this.pulse = window.setInterval(() => audio.revive() && this.replay(), 1500)
-      // Any tap brings the sound back, not only the button that asks for it.
-      window.addEventListener('pointerdown', this.touch)
-    }
+    this.offAudio = audio.onAudioState(() => {
+      const running = audio.isRunning()
+      const wasSilent = this.silent
+      this.silent = !running
+      this.syncSpeaker()
+      if (running && wasSilent && this.playing) this.replay()
+    })
+    this.silent = !audio.isRunning()
+    this.pulse = window.setInterval(() => audio.revive() && this.replay(), 1500)
+    window.addEventListener('pointerdown', this.touch)
     this.connect()
     this.beat = window.setInterval(() => this.checkPulse(20_000), 12_000)
     document.addEventListener('visibilitychange', this.wake)
@@ -69,7 +67,20 @@ export class Game {
   }
 
   private touch = () => {
-    if (this.silent) audio.unlock()
+    if (this.silent && this.name !== null) audio.unlock()
+  }
+  enableTvSound() {
+    if (typeof AudioContext === 'undefined') return this.say('Esta TV não suporta áudio. Escolha outra saída pelo celular.')
+    if (!audio.getVolume()) audio.setVolume(0.7)
+    audio.unlock()
+    this.syncSpeaker()
+  }
+  private syncSpeaker() {
+    if (this.name !== null || !this.snap?.tvAudio) return
+    const on = !document.hidden && audio.isRunning() && audio.getVolume() > 0
+    if ((on && this.snap.tvAudio === 'waiting') || (!on && this.snap.tvAudio === 'here')) {
+      this.send({ t: 'tvAudio', on })
+    }
   }
   /** Starts the current song again at the point where it should be by now. */
   private replay() {
@@ -85,8 +96,9 @@ export class Game {
   }
   private wake = () => {
     if (this.dead || this.status === 'closed') return
+    this.syncSpeaker()
     if (document.hidden) return this.syncMusic()
-    if (this.name !== null) audio.wake()
+    audio.wake()
     this.syncMusic()
     this.scheduleTick()
     this.retries = 0
@@ -131,6 +143,11 @@ export class Game {
     }
     ws.onclose = (e) => {
       if (this.dead || ws !== this.ws) return
+      if (this.snap?.tvAudio === 'here') {
+        this.playing = ''
+        audio.stop()
+        audio.hush()
+      }
       this.closeCode = e.code
       if (e.code === 4001 || e.code === 4003) {
         this.status = 'closed'
@@ -223,20 +240,17 @@ export class Game {
     }
     if (msg.t === 'wrong') {
       this.misses++
-      audio.sounds.wrong()
+      if (this.snap && this.hears(this.snap)) audio.sounds.wrong()
       return
     }
     const before = this.snap
     const s = msg.s
     this.now = Date.now() + this.offset
     this.snap = s
-    if (this.name === null) {
-      this.scheduleTick()
-      this.syncScene()
-      return
-    }
+    this.syncSpeaker()
+    if (before && this.hears(before) && !this.hears(s)) audio.hush()
     if (s.round || s.quiz) this.failed = ''
-    if (s.phase === 'play' && before?.phase !== 'play' && (s.quiz ?? s.round)?.i === 0) rememberMode(s.settings.mode)
+    if (this.name !== null && s.phase === 'play' && before?.phase !== 'play' && (s.quiz ?? s.round)?.i === 0) rememberMode(s.settings.mode)
     if (s.phase === 'end') {
       this.lastEnd = s
       if (before?.phase !== 'end') this.chatOpen = false
@@ -244,12 +258,21 @@ export class Game {
     const outAt = s.players.find((p) => p.n === s.me)?.outAt ?? null
     if (s.phase === 'reveal' && before?.phase === 'play' && this.hears(s) && (outAt === null || outAt === s.round?.i)) {
       const a = s.round?.answer
-      if (s.quiz) void audio.cue(s.quiz.answer?.results[s.me]?.hit ? 'right' : 'wrong')
-      else if (a && (a.picks[s.me]?.i === a.correct || (a.gains[s.me] ?? 0) > 0)) audio.sounds.right()
-      else audio.sounds.wrong()
+      // The shared speaker celebrates if anyone got the answer right.
+      if (s.quiz) {
+        const results = s.quiz.answer?.results ?? {}
+        const hit = this.name === null ? Object.values(results).some((v) => v.hit) : results[s.me]?.hit
+        void audio.cue(hit ? 'right' : 'wrong')
+      } else if (a) {
+        const hit = this.name === null
+          ? Object.values(a.picks).some((pick) => pick.i === a.correct)
+          : a.picks[s.me]?.i === a.correct || (a.gains[s.me] ?? 0) > 0
+        if (hit) audio.sounds.right()
+        else audio.sounds.wrong()
+      }
     }
     if (s.phase === 'end' && before && before.phase !== 'end' && isQuiz(s.settings.mode) && this.hears(s)) void audio.cue('end')
-    if (s.phase === 'reveal' && before?.phase !== 'reveal' && s.round?.answer) {
+    if (this.name !== null && s.phase === 'reveal' && before?.phase !== 'reveal' && s.round?.answer) {
       const { song, second } = s.round.answer
       addHeard([song.vid, ...(second ? [second.vid] : [])])
     }
@@ -270,6 +293,7 @@ export class Game {
   }
 
   hears(s: Snapshot) {
+    if (s.settings.sound === 'tv') return s.tvAudio === 'here'
     if (this.name === null) return false
     const mine = s.solo || s.host === s.me
     // Background music from every phone in the living room would be a mess, so there it is one device unless asked.
@@ -286,11 +310,11 @@ export class Game {
   }
 
   private syncMusic() {
-    if (this.name === null) return
     const s = this.snap
     if (s && isQuiz(s.settings.mode)) return this.syncScore(s)
     const r = s?.round
     if (!s || !r?.preview) {
+      if (this.name === null) this.readied = ''
       if (this.playing) audio.stop(0.8)
       this.playing = ''
       audio.keep([])
@@ -417,10 +441,9 @@ export class Game {
     window.removeEventListener('pointerdown', this.touch)
     document.removeEventListener('visibilitychange', this.wake)
     window.removeEventListener('online', this.wake)
-    this.offAudio?.()
+    this.offAudio()
     dropScenes()
     this.ws?.close(1000)
-    if (this.name === null) return
     audio.stop()
     audio.hush()
     audio.keep([])

@@ -150,8 +150,11 @@
         <input bind:value={name} maxlength="16" placeholder="Seu nome" aria-label="Seu nome" autocomplete="nickname" />
         <button class="btn main" disabled={!name.trim()}>Entrar</button>
       </form>
-      <button class="btn" onclick={() => go(`/tv/${code}`)}><Icon name="tv" />Sou a TV</button>
-      <small>Mostra a partida e as respostas. O som continua nos aparelhos de quem joga.</small>
+      <button class="btn" onclick={() => {
+        if (typeof AudioContext !== 'undefined') unlock()
+        go(`/tv/${code}`)
+      }}><Icon name="tv" />Sou a TV</button>
+      <small>Mostra a partida e as respostas. Escolha onde sai o som pelo celular.</small>
     {/if}
   </main>
 {:else if game && snap}

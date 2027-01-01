@@ -209,7 +209,7 @@ export function cleanSettings(base: Settings, input: Partial<Settings> | undefin
   if (input?.mode && MODE_IDS.includes(input.mode) && (!solo || MODES[input.mode].solo)) s.mode = input.mode
   if (ROUND_CHOICES.includes(input?.rounds as number)) s.rounds = input!.rounds!
   if (SECOND_CHOICES.includes(input?.seconds as number)) s.seconds = input!.seconds!
-  if (input?.sound === 'all' || input?.sound === 'host') s.sound = input.sound
+  if (input?.sound === 'all' || input?.sound === 'host' || (!solo && input?.sound === 'tv')) s.sound = input.sound
   if (SPEED_CHOICES.includes(input?.speed as 'off')) s.speed = input!.speed!
   if (HINT_CHOICES.includes(input?.hints as number)) s.hints = input!.hints!
   if (PAUSE_CHOICES.includes(input?.pause as number)) s.pause = input!.pause!
@@ -313,7 +313,7 @@ export class Room extends DurableObject<Env> {
     if (tv) {
       this.ctx.acceptWebSocket(server, [TV])
       const on = new Set(this.here().map((p) => p.n))
-      this.send(server, { t: 'state', s: this.snapshot(null, on, this.host()) })
+      this.send(server, { t: 'state', s: this.snapshot(null, on, this.host(), this.speaker()) })
       return new Response(null, { status: 101, webSocket: client })
     }
     const oldSockets = this.ctx.getWebSockets(pid)
@@ -363,7 +363,19 @@ export class Room extends DurableObject<Env> {
     }
     if (m?.t === 'ping') return this.send(ws, { t: 'pong', c: m.c, s: Date.now() })
     const pid = this.ctx.getTags(ws)[0]
-    if (pid === TV) return
+    if (pid === TV) {
+      if (s.settings.sound !== 'tv') return
+      const speaker = this.speaker()
+      if (m?.t === 'tvAudio' && ((m.on === true && !speaker) || (m.on === false && speaker === ws))) {
+        ws.serializeAttachment(m.on)
+        this.broadcast()
+      }
+      // Only the selected screen needs to buffer a TV-only clip. It never joins the players.
+      if (m?.t === 'ready' && speaker === ws && s.phase === 'load' && m.i === s.cur && s.rounds[s.cur]?.preview && this.here().length) {
+        return this.go()
+      }
+      return
+    }
     const me = s.players.find((p) => p.pid === pid)
     if (!me) return
     switch (m?.t) {
@@ -423,6 +435,7 @@ export class Room extends DurableObject<Env> {
       case 'settings': {
         const settings = cleanSettings(s.settings, m.settings, s.solo)
         if (!this.editable() || JSON.stringify(settings) === JSON.stringify(s.settings)) return
+        if (settings.sound !== 'tv') this.speaker()?.serializeAttachment(false)
         s.settings = settings
         this.unready()
         return this.commit()
@@ -468,7 +481,10 @@ export class Room extends DurableObject<Env> {
     const s = this.s
     if (!s) return
     const pid = this.ctx.getTags(ws)[0]!
-    if (pid === TV) return
+    if (pid === TV) {
+      if (ws.deserializeAttachment()) this.broadcast(ws)
+      return
+    }
     if (this.ctx.getWebSockets(pid).some((o) => o !== ws && o.readyState === WebSocket.OPEN)) return
     const p = s.players.find((p) => p.pid === pid)
     if (s.phase === 'lobby' && !s.solo) {
@@ -583,6 +599,11 @@ export class Room extends DurableObject<Env> {
 
   private async maybeStart(gone?: WebSocket) {
     if (!this.editable() || this.s!.solo) return
+    if (this.s!.settings.sound === 'tv' && !this.speaker()) {
+      this.unready()
+      this.commit()
+      return
+    }
     const here = this.here(gone)
     if (here.length < 2 || !here.every((p) => p.ready)) return
     const error = await this.start()
@@ -885,6 +906,7 @@ export class Room extends DurableObject<Env> {
   private async maybeGo(gone?: WebSocket) {
     const s = this.s!
     if (s.phase !== 'load' || !(s.quizzes || s.rounds[s.cur]?.preview)) return
+    if (!s.quizzes && s.settings.sound === 'tv') return
     const here = this.here(gone)
     if (!here.length || !here.every((p) => s.loaded.includes(p.n))) return
     if (!s.quizzes) return this.go()
@@ -1117,6 +1139,11 @@ export class Room extends DurableObject<Env> {
     await this.ctx.storage.setAlarm(this.s!.deadline)
   }
 
+  private speaker(gone?: WebSocket) {
+    if (this.s!.settings.sound !== 'tv') return
+    return this.ctx.getWebSockets(TV).find((ws) => ws !== gone && ws.readyState === WebSocket.OPEN && ws.deserializeAttachment())
+  }
+
   private here(gone?: WebSocket): Player[] {
     const on = new Set(
       this.ctx
@@ -1156,17 +1183,20 @@ export class Room extends DurableObject<Env> {
   private broadcast(gone?: WebSocket) {
     const on = new Set(this.here(gone).map((p) => p.n))
     const host = this.host(gone)
+    const speaker = this.speaker(gone)
     for (const ws of this.ctx.getWebSockets()) {
       if (ws === gone) continue
       const pid = this.ctx.getTags(ws)[0]
       const me = pid === TV ? null : this.s!.players.find((p) => p.pid === pid)
-      if (me !== undefined) this.send(ws, { t: 'state', s: this.snapshot(me, on, host) })
+      if (me !== undefined) this.send(ws, { t: 'state', s: this.snapshot(me, on, host, speaker, ws) })
     }
   }
 
-  private snapshot(me: Player | null, on: Set<number>, host: number): Snapshot {
+  private snapshot(me: Player | null, on: Set<number>, host: number, speaker?: WebSocket, ws?: WebSocket): Snapshot {
     const s = this.s!
     const n = me?.n ?? 0
+    const tvAudio = s.settings.sound !== 'tv' ? undefined : !speaker ? 'waiting' : speaker === ws ? 'here' : 'elsewhere'
+    const clips = tvAudio ? tvAudio === 'here' : !!me
     const inRound = s.phase === 'load' || s.phase === 'play' || s.phase === 'reveal'
     const r = inRound ? s.rounds[s.cur] : undefined
     const quiz = s.phase === 'play' || s.phase === 'reveal' ? s.quizzes?.[s.cur] : undefined
@@ -1177,6 +1207,7 @@ export class Room extends DurableObject<Env> {
       phase: s.phase,
       me: n,
       host,
+      tvAudio,
       settings: s.settings,
       hints: me ? me.hints ?? s.settings.hints : 0,
       players: s.players.map((p) => ({
@@ -1200,9 +1231,9 @@ export class Room extends DurableObject<Env> {
       round: r && (r.preview || r.verses)
         ? {
             i: s.cur,
-            preview: !me || (r.verses && s.phase !== 'reveal') ? null : r.preview,
+            preview: !clips || (r.verses && s.phase !== 'reveal') ? null : r.preview,
             verses: r.verses?.slice(0, -1),
-            preview2: me ? r.preview2 ?? null : null,
+            preview2: clips ? r.preview2 ?? null : null,
             offset: r.offset ?? 0,
             cover: s.phase === 'reveal' ? r.track.cover : null,
             cut: r.hints?.[n] ?? [],
@@ -1221,7 +1252,7 @@ export class Room extends DurableObject<Env> {
             }),
           }
         : null,
-      next: me && next?.preview && !next.verses ? { preview: next.preview, preview2: next.preview2 ?? null } : null,
+      next: clips && next?.preview && !next.verses ? { preview: next.preview, preview2: next.preview2 ?? null } : null,
       history:
         s.phase === 'end'
           ? s.rounds.map((r) => ({ song: song(r.track), second: r.second ? song(r.second) : null, correct: r.correct, options: r.options, picks: r.picks }))

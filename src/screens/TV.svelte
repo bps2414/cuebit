@@ -2,6 +2,7 @@
   import { renderSVG } from 'uqr'
   import { MODES, twistLabel } from '../../shared/modes.ts'
   import { coverUrl, pairOf, type Snapshot } from '../../shared/types.ts'
+  import Volume from '../lib/Volume.svelte'
   import FitTitle from '../lib/FitTitle.svelte'
   import { formatNum } from '../lib/format.ts'
   import type { Game } from '../lib/game.svelte.ts'
@@ -44,6 +45,13 @@
   <header>
     <strong><Icon name="tv" size={30} /> Sala {code}</strong>
     <span>{mode.name}{#if round} · {round.i + 1} de {snap.total}{/if}</span>
+    {#if snap.tvAudio === 'waiting'}
+      <button class="btn main" onclick={() => game.enableTvSound()}><Icon name="sound" />Ativar som na TV</button>
+    {:else if snap.tvAudio === 'here'}
+      <Volume />
+    {:else if snap.tvAudio === 'elsewhere'}
+      <span>Som em outra TV</span>
+    {/if}
     <button onclick={() => go('/')}>Sair da TV <Icon name="x" /></button>
   </header>
   <section aria-label="Partida">
@@ -157,6 +165,7 @@
   }
   header, .question { justify-content: space-between; width: 100% }
   header {
+    flex-wrap: wrap;
     grid-column: 1 / -1;
     border-bottom: 1px solid var(--line);
     padding-bottom: 2svh;

@@ -45,7 +45,8 @@
     <button class="icon-btn" aria-label="Voltar ao início" onclick={() => go('/')}><Icon name="back" /></button>
     <div><small>{categoryOf(mode)} · {r.i + 1} de {snap.total}</small><b>{MODES[mode].name}</b></div>
     <strong class="num">{formatNum(me.score)} pts</strong>
-    <Volume on={game.hears(snap)} onswitch={(on) => game.setSound(on)} />
+    {#if snap.tvAudio}<small>{snap.tvAudio === 'waiting' ? 'Ative o som na TV' : 'Som na TV'}</small>
+    {:else}<Volume on={game.hears(snap)} onswitch={(on) => game.setSound(on)} />{/if}
     {#if !snap.solo && snap.me === snap.host}
       <button class="lobby" onclick={() => game.send({ t: 'lobby' })}>Lobby</button>
     {/if}

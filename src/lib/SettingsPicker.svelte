@@ -24,6 +24,14 @@
     <div class="row">
       <Segmented label="Quantas rodadas" value={value.rounds === 5 ? 5 : 10} options={plain([5, 10])} onpick={(rounds) => onset({ rounds })} />
       <Segmented label="Pausa entre rodadas" value={value.pause} options={plain(PAUSE_CHOICES, ' s')} onpick={(pause) => onset({ pause })} />
+      {#if room}
+        <Segmented
+          label="Onde sai o som"
+          value={value.sound === 'tv' ? 'tv' : 'all'}
+          options={[{ value: 'all', text: 'Nos aparelhos' }, { value: 'tv', text: 'Só na TV' }]}
+          onpick={(sound) => onset({ sound })}
+        />
+      {/if}
     </div>
   {:else}
   <div class="row">
@@ -56,6 +64,18 @@
         onpick={(speed) => onset({ speed })}
       />
     {/if}
+    {#if room && mode.rule !== 'sabotage'}
+      <Segmented
+        label="Onde sai o som"
+        value={value.sound}
+        options={[
+          { value: 'all', text: 'Todos' },
+          { value: 'host', text: 'Só o criador' },
+          { value: 'tv', text: 'Só na TV' },
+        ]}
+        onpick={(sound) => onset({ sound })}
+      />
+    {/if}
   </div>
   {#if value.level === 'hard' && levels}
     <p class="hard">{hardText}</p>
@@ -81,17 +101,6 @@
         />
       {/if}
       <Segmented label="Pausa entre as músicas" value={value.pause} options={plain(PAUSE_CHOICES, ' s')} onpick={(pause) => onset({ pause })} />
-      {#if room && mode.rule !== 'sabotage'}
-        <Segmented
-          label="Onde sai o som"
-          value={value.sound}
-          options={[
-            { value: 'all', text: 'Em todos' },
-            { value: 'host', text: 'Só em quem criou' },
-          ]}
-          onpick={(sound) => onset({ sound })}
-        />
-      {/if}
     </div>
   </details>
   {/if}

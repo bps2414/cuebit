@@ -127,9 +127,11 @@ export function onPlayState(fn: () => void) {
 
 export const getVolume = () => volume
 export function setVolume(v: number) {
+  const wasMuted = volume === 0
   volume = v
   saveVolume(v)
   if (ctx) out.gain.setTargetAtTime(v ** 2, ctx.currentTime, 0.03)
+  if (wasMuted !== (v === 0)) stateListeners.forEach((fn) => fn())
 }
 
 /** Downloads only the compressed MP3 (~480 KB) without waking the PCM decoder while music is playing. */

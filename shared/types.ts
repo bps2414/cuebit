@@ -27,7 +27,7 @@ export interface Settings {
   mode: ModeId
   rounds: number
   seconds: number
-  sound: 'all' | 'host'
+  sound: 'all' | 'host' | 'tv'
   /** How much answering early is worth. */
   speed: 'off' | 'light' | 'full'
   /** Hints per player and game. */
@@ -127,6 +127,8 @@ export interface Snapshot {
   /** Player numbers start at 1. Zero is a read-only TV. */
   me: number
   host: number
+  /** Only set for TV-only sound. One connected screen owns the speaker. */
+  tvAudio?: 'waiting' | 'here' | 'elsewhere'
   settings: Settings
   /** Hints this player still has. */
   hints: number
@@ -160,6 +162,7 @@ export interface ChatMessage {
 
 export type ClientMsg =
   | { t: 'ping'; c: number }
+  | { t: 'tvAudio'; on: boolean }
   | { t: 'ready'; i: number }
   | { t: 'answer'; i: number; pick: number; bet?: number }
   | { t: 'curse'; i: number; id: CurseId }
