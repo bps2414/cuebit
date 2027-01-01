@@ -8,12 +8,13 @@ One game, three places to play it: a phone in the hand, a desktop, and a TV seen
 2. **One anatomy for every category.** Music and the quizzes are the same screen, `Play.svelte`. Only the clue changes.
 3. **The thing to recognise and the answers come first.** Everything else is quieter.
 4. **Nothing moves under a finger.** What will arrive later (a hint, an emoji, the next picture) already has its place.
-5. **Nothing floats over the content.** What has to stay within reach goes in the `Dock`, which takes its own space.
-6. **The background is the category.** Its colour comes from `topics.ts` and drifts a little each round, by the number of the round. Never from the song or the film: that would be a clue.
+5. **Nothing floats over the content.** What has to stay within reach goes in the `Dock`, which takes its own space. What does float is a message that passes, and the chat of a desktop over the result.
+6. **The background is the category.** Its colour comes from `topics.ts` and drifts a little each round, by the number of the round. Never from the song or the film: that would be a clue. Outside a round it comes from the category or from the covers of the playlists.
+7. **The background is never cut.** What sits on it uses `--well` and `--lift`, which let its colour through. A solid bar of another colour splits the screen in two.
 
 ## Tokens
 
-They live in `src/app.css`, named by what they are for. `scripts/design.mjs`, part of `pnpm run check`, points out values written by hand. An exception says why in a comment: `/* design: the reason */`. The names of the modes, each in its own style, are one.
+They live in `src/app.css`, named by what they are for. `scripts/design.mjs`, part of `pnpm run check`, points out values written by hand. An exception says why in a comment: `/* design: the reason */`, or `/* design off: the reason */` and `/* design on */` around a whole stretch. The names of the modes, each in its own style, are one.
 
 | Tokens | What for |
 |---|---|
@@ -51,8 +52,15 @@ Sizes are in `rem`. That is what makes the TV work.
 | `Board` | The scoreboard, with who got it right |
 | `Hits` | The same in two lines, for a phone with more than four players |
 | `Crowd` | Who already answered |
-| `Dock` | What to do next, at the bottom of a phone |
-| `Who`, `FitTitle`, `Icon`, `Badge`, `ChatButton`, `Sheet` | A player, a title that fills its line, and the small parts |
+| `Dock` | What to do next, at the bottom of a phone. It draws the background again, in the same place, so it hides what scrolls behind without showing an edge. `--dock-shade` darkens it where the screen is darker |
+| `Backdrop`, `Light` | The background of everything outside a round, and the drawing of it that the `Dock` shares |
+| `Gate` | A screen with one thing to say or to ask: joining, a closed room, no connection |
+| `Desk` | Home and lobby on a desktop: what to choose on the left, what is being put together on the right |
+| `Shelf`, `ListTile`, `AddList` | The playlists, and the way to bring another |
+| `ModePicker`, `SettingsPicker`, `Segmented` | The category and the mode, the settings, and one choice among a few |
+| `Chat`, `ChatButton`, `Reactions` | The chat, its way in from the top bar or the `Dock`, and the emojis |
+| `Sheet` | A dialog. Comes from the bottom on a phone |
+| `Who`, `FitTitle`, `Icon`, `Badge`, `Volume` | A player, a title that fills its line, and the small parts |
 
 Components use `rem`, tokens and container queries, **never a media query about the width**: a TV with 1920 px is not a large desktop. Media queries belong to the screens.
 
@@ -76,7 +84,7 @@ The reveal comes in order: the answer and the song at once, how it went at 0.4 s
 
 ## Phone
 
-- Checked at 360 × 640 and 390 × 844. A question never scrolls. A reveal may, behind the `Dock`.
+- Checked at 360 × 640 and 390 × 844, and nothing is cut at 320 or on its side. A question never scrolls. A reveal may, behind the `Dock`.
 - The question and the answers are anchored to the bottom, near the thumb. The clue takes what is left above them.
 - Text fields have at least 16 px, or iOS zooms in.
 - `env(safe-area-inset-*)` at the top and at the bottom.
