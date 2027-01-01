@@ -1,6 +1,7 @@
 <script lang="ts">
   import { renderSVG } from 'uqr'
   import { isQuiz, MODES, twistLabel, type Mode } from '../../shared/modes.ts'
+  import { clueValueAt } from '../../shared/quiz.ts'
   import { speedOf, valueAt } from '../../shared/score.ts'
   import { coverUrl, INTRO_MS, pairOf, type ChatMessage, type Snapshot } from '../../shared/types.ts'
   import { along, FADE } from '../lib/along.ts'
@@ -43,7 +44,7 @@
   const i = $derived(round?.i ?? snap.scene?.i ?? 0)
   const started = $derived(!!round && (reveal || (snap.phase === 'play' && game.now >= startAt)))
   const speed = $derived(speedOf(mode, snap.settings.speed))
-  const worth = $derived(q ? q.value : r && speed !== 'off' ? valueAt(game.now - startAt, endsAt - startAt, speed, r.twist.ask) : 0)
+  const worth = $derived(q ? clueValueAt(game.now - startAt, endsAt - startAt) : r && speed !== 'off' ? valueAt(game.now - startAt, endsAt - startAt, speed, r.twist.ask) : 0)
 
   const { ranking, tie, placeOf } = $derived(standings(snap))
   const gathered = $derived(snap.players.filter((p) => p.on || p.away))

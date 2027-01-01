@@ -98,9 +98,8 @@ export interface Pick {
   i: number
   ms: number
   pts: number
-  /** Where the points came from: (value + bonus) x times. */
+  /** Where the points came from: value x times. */
   value: number
-  bonus: number
   times: number
 }
 export interface PublicRound {

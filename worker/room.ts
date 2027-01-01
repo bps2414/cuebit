@@ -2,7 +2,7 @@ import { DurableObject } from 'cloudflare:workers'
 import { beginQuiz, deal, endQuiz, nextQuizEvent, quizView, reviewQuiz, sceneKey, solve, type QuizRound } from './quiz/index.ts'
 import { drawScenes } from './quiz/scenes.ts'
 import { drawTrivia } from './quiz/trivia.ts'
-import { speedOf, streakBonus, valueAt } from '../shared/score.ts'
+import { HALF_PAIR, speedOf, stakeOf, valueAt } from '../shared/score.ts'
 import { categoryOf, isQuiz, CURSE_IDS, CURSES, LIVES, MODE_IDS, MODES, stepOf, twistsFor, type Ask, type CurseId, type Mode, type QuizId, type Twist } from '../shared/modes.ts'
 import { shuffle } from '../shared/random.ts'
 import {
@@ -97,6 +97,8 @@ interface Round {
   curse: { by: number; id: CurseId } | null
   picks: Record<number, Pick>
   gains?: Record<number, number>
+  /** Someone already took the round; only answers still on their way count. */
+  closing?: boolean
 }
 interface State {
   v?: number
@@ -1092,25 +1094,22 @@ export class Room extends DurableObject<Env> {
     const ms = Math.min(span, Math.max(0, took(round, at)))
     const hint = round.hints?.[me.n] ? 0.5 : 1
     let value = 0
-    let bonus = 0
     let times = 1
     if (choice === round.correct) {
       const mode: Mode = MODES[s.settings.mode]
-      const speed = speedOf(mode, s.settings.speed)
-      value = mode.rule === 'steal' ? 500 : valueAt(ms, span, speed, round.twist.ask)
-      bonus = streakBonus(me.streak, speed)
+      value = mode.rule === 'steal' ? 500 : valueAt(ms, span, speedOf(mode, s.settings.speed), round.twist.ask)
       times = hint
       if (mode.rule === 'duel' && s.lists.some((l) => l.owner === me.n) && !round.track.owners.includes(me.n)) times *= 2
       if (mode.rule === 'bet') times *= bet
     }
     // One of the two songs is worth something too.
     else if (round.twist.ask === 'pair' && pairOf(choice).some((c) => rightOnes(round).includes(c))) {
-      value = 400
+      value = HALF_PAIR
       times = hint
     }
-    let pts = Math.round(((value + bonus) * times) / 10) * 10
-    if (MODES[s.settings.mode].rule === 'bet' && choice !== round.correct && bet > 1) pts = -300 * bet
-    round.picks[me.n] = { i: choice, ms, pts, value, bonus, times }
+    let pts = Math.round((value * times) / 10) * 10
+    if (MODES[s.settings.mode].rule === 'bet' && choice !== round.correct && bet > 1) pts = -stakeOf(bet, hint < 1)
+    round.picks[me.n] = { i: choice, ms, pts, value, times }
     this.commit()
     return this.maybeReveal()
   }
@@ -1155,7 +1154,12 @@ export class Room extends DurableObject<Env> {
     }
     if (!round) return
     const won = MODES[s.settings.mode].rule === 'first' && Object.values(round.picks).some((p) => p.i === round.correct)
-    if (won || (playing.length > 0 && playing.every((p) => round.picks[p.n]))) await this.reveal()
+    if (playing.length > 0 && playing.every((p) => round.picks[p.n])) return this.reveal()
+    if (!won || round.closing) return
+    // Someone with a slower connection may have answered before, and their answer is still on its way.
+    round.closing = true
+    await this.schedule(Math.min(GRACE_MS, Math.max(0, s.deadline - Date.now())))
+    this.save()
   }
 
   private async reveal() {
@@ -1176,6 +1180,10 @@ export class Room extends DurableObject<Env> {
     }
     const round = s.rounds[s.cur]!
     const { rule } = MODES[s.settings.mode]
+    if (rule === 'first') {
+      const quickest = Math.min(...Object.values(round.picks).filter((p) => p.i === round.correct).map((p) => p.ms))
+      for (const [n, p] of Object.entries(round.picks)) if (p.i === round.correct && p.ms > quickest) delete round.picks[Number(n)]
+    }
     const before = new Map(s.players.map((p) => [p.n, p.score]))
     const playing = s.players.filter((p) => p.outAt === null)
     const right = playing.filter((p) => round.picks[p.n]?.i === round.correct)
@@ -1185,7 +1193,7 @@ export class Room extends DurableObject<Env> {
       p.streak = won ? p.streak + 1 : 0
       if (won) p.hits++
       if (rule === 'lives' && !won && --p.lives <= 0) p.outAt = s.cur
-      if (rule !== 'coop' && rule !== 'bank') p.score = Math.max(0, p.score + pts)
+      if (rule !== 'coop' && rule !== 'bank') p.score += pts
     }
     if (rule === 'steal' && right.length) {
       let loot = 0
@@ -1195,7 +1203,10 @@ export class Room extends DurableObject<Env> {
         p.score -= lost
         loot += lost
       }
-      for (const p of right) p.score += Math.round(loot / right.length)
+      // A hint halves this part too.
+      const share = (p: Player) => (round.hints?.[p.n] ? 1 : 2)
+      const shares = right.reduce((sum, p) => sum + share(p), 0)
+      for (const p of right) p.score += Math.floor((loot * share(p)) / shares / 10) * 10
     }
     if (rule === 'coop') {
       const team = playing.filter((p) => round.picks[p.n] || this.here().includes(p))

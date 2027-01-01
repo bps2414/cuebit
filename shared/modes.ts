@@ -53,7 +53,7 @@ const MUSIC = {
   },
   mashup: {
     name: 'Duas de uma vez',
-    text: 'Duas músicas tocam juntas. Marque quais são. Acertar só uma vale um pouco.',
+    text: 'Duas músicas tocam juntas. Marque quais são. Acertar só uma vale um quarto.',
     group: 'Testar o ouvido',
     rule: 'race',
     solo: true,
@@ -63,7 +63,7 @@ const MUSIC = {
   capas: { name: 'Qual é a capa?', text: 'Sem nomes, só as capas. Bom pra quem conhece a música de vista.', group: 'Reconhecer a faixa', rule: 'race', solo: true, calm: true, twist: { ask: 'cover' } },
   aposta: {
     name: 'Tudo ou nada',
-    text: 'Dobre ou triplique antes de responder. Se errar, perde pontos.',
+    text: 'Dobre ou triplique antes de responder. Se errar, perde o mesmo que a aposta ia somar, e dá pra ficar devendo.',
     group: 'Correr riscos',
     rule: 'bet',
     solo: true,

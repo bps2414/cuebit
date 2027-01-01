@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { QuizView } from '../../shared/quiz.ts'
+  import { clueValueAt, type QuizView } from '../../shared/quiz.ts'
   import type { Snapshot } from '../../shared/types.ts'
   import Choice from '../lib/Choice.svelte'
   import Choices from '../lib/Choices.svelte'
@@ -14,7 +14,7 @@
   let { game, snap }: { game: Game; snap: Snapshot } = $props()
 
   /** Stands in while the round loads. */
-  const BLANK: QuizView = { i: 0, prompt: '', clues: [], options: [], startAt: 0, endsAt: 0, value: 0 }
+  const BLANK: QuizView = { i: 0, prompt: '', clues: [], options: [], startAt: 0, endsAt: 0 }
   const q = $derived(snap.quiz ?? { ...BLANK, i: snap.scene?.i ?? 0 })
   const trivia = $derived(snap.settings.mode === 'geral')
   const scene = $derived(q.clues.at(-1))
@@ -42,13 +42,15 @@
 
   /** What the answer was worth when this player gave it, which the next clue no longer changes. */
   let locked = $state({ i: -1, value: 0 })
-  const worth = $derived(q.mine === undefined ? `vale ${formatNum(q.value)}` : locked.i === q.i ? `valendo ${formatNum(locked.value)}` : '')
+  const valueNow = (ms: number) => clueValueAt(ms, q.endsAt - q.startAt)
+  const worth = $derived(q.mine === undefined ? `vale ${formatNum(valueNow(game.now - q.startAt))}` : locked.i === q.i ? `valendo ${formatNum(locked.value)}` : '')
 
   function pick(choice: number) {
     if (!open || !q.options[choice]) return
-    locked = { i: q.i, value: q.value }
+    const at = game.since(q.startAt)
+    locked = { i: q.i, value: valueNow(at) }
     navigator.vibrate?.(12)
-    game.act({ t: 'solve', i: q.i, choice, at: game.since(q.startAt) })
+    game.act({ t: 'solve', i: q.i, choice, at })
   }
 </script>
 

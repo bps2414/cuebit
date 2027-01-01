@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import { CURSE_IDS, CURSES, MODES, twistLabel, type Mode } from '../../shared/modes.ts'
-  import { speedOf, valueAt } from '../../shared/score.ts'
+  import { speedOf, stakeOf, valueAt } from '../../shared/score.ts'
   import { coverUrl, INTRO_MS, pairCode, pairOf, type PublicRound, type Snapshot } from '../../shared/types.ts'
   import { along, FADE } from '../lib/along.ts'
   import Choice from '../lib/Choice.svelte'
@@ -67,7 +67,6 @@
   const sum = $derived.by(() => {
     if (!mine?.value || mode.rule === 'bank' || out) return ''
     const parts = [`Respondeu em ${formatSeconds(mine.ms)}: ${show(mine.value)}`]
-    if (mine.bonus) parts.push(`+${mine.bonus} por ${me.streak} seguidas`)
     if (mine.times === 0.5) parts.push('metade por causa da dica')
     else if (mine.times !== 1) parts.push(`× ${show(mine.times)}`)
     return parts.join(', ')
@@ -85,7 +84,7 @@
     if (!answer) return null
     const miss = (text: string): Verdict => ({ text: gain < 0 && mode.rule !== 'bank' ? `${text}, ${show(gain)}` : text, hit: false, note: sum })
     const points = (text: string): Verdict => ({ text, big: true, hit: true, note: sum })
-    if (first && Number(first) !== snap.me) return miss(`${nameOf(Number(first))} levou essa`)
+    if (first && !hit) return miss(`${nameOf(Number(first))} levou essa`)
     if (out) return null
     if (mode.rule === 'bank' && !hit && gain < 0) return miss(`Perdeu ${show(-gain)} que estavam em risco`)
     if (mode.rule === 'coop') return gain ? points(`+${show(gain)} pro time`) : miss('Ninguém acertou, uma vida a menos')
@@ -227,7 +226,7 @@
         {#each [1, 2, 3] as b}
           <button aria-pressed={bet === b} disabled={locked} onclick={() => (bet = b)}>
             <b>{b === 1 ? 'Sem aposta' : b === 2 ? 'Dobro' : 'Triplo'}</b>
-            <small class="num">{b === 1 ? 'erro não tira' : `erro tira ${300 * b}`}</small>
+            <small class="num">{b === 1 ? 'erro não tira' : `erro tira ${show(stakeOf(b, r.cut.length > 0))}`}</small>
           </button>
         {/each}
       </div>

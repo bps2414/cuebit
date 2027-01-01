@@ -54,6 +54,18 @@ Only a close with code 1000 means leaving. Any other is a phone that slept or lo
 
 `shared/score.ts` has the value of an answer along the round. The phone shows it and the server pays by it. Each answer says when it was given by the player's own clock, and the server accepts up to 1.2 s of difference for a slow connection.
 
+What keeps it fair, for whoever changes it:
+
+- **The order does not count.** Two players with the same right answers, as quick as each other, end level. A streak is shown and praised, never paid.
+- **Knowing beats being quick.** The slowest right answer keeps 80% of the value on "Um pouco" and 50% on "Muito".
+- **A bet costs what it would add** (`stakeOf`), so it only pays for who is right more than half the time. The score may go below zero, or betting with nothing to lose would be free.
+- **A hint halves everything**: the value, the stake and the share of a robbery. It is worth the same as the guess it makes easier.
+- **A clue costs only after there was time to use it**: in the quizzes the value drops 1 s after each one (`clueValueAt` in `shared/quiz.ts`).
+- **The connection does not decide.** In Primeiro leva the round stays open 0.6 s after the first right answer arrives, and goes to whoever answered first by the clock.
+- **Half a pair is worth a quarter.** Knowing one song and guessing the other pays half, on average.
+
+When points change, give the solo records a new key in `updateRecord`, or the old ones can never be beaten.
+
 `picker()` in `worker/room.ts` draws songs nobody in the room has heard, then the half heard the longest ago. Songs are known by title and artist, so the same one in two playlists counts once.
 
 ## Modes

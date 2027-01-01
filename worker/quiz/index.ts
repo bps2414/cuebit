@@ -1,4 +1,4 @@
-import { cluePoints, type Question, type QuizReview, type QuizView, type Result } from '../../shared/quiz.ts'
+import { cluePoints, clueValueAt, type Question, type QuizReview, type QuizView, type Result } from '../../shared/quiz.ts'
 import { shuffle } from '../../shared/random.ts'
 
 /** What a category draws for one round. */
@@ -57,7 +57,7 @@ export function nextQuizEvent(r: QuizRound, now: number) {
 export function solve(r: QuizRound, n: number, choice: number, now: number) {
   if (!Number.isInteger(choice) || r.question.options[choice] === undefined) return false
   const hit = choice === r.question.correct
-  r.results[n] = { choice, points: hit ? cluePoints[step(r, now)]! : 0, hit, ms: Math.max(0, now - r.startAt) }
+  r.results[n] = { choice, points: hit ? clueValueAt(now - r.startAt, r.endsAt - r.startAt) : 0, hit, ms: Math.max(0, now - r.startAt) }
   return true
 }
 
@@ -76,7 +76,7 @@ export function quizView(r: QuizRound, i: number, me: number, reveal: boolean, u
     i, startAt: r.startAt, endsAt: r.endsAt, prompt: q.prompt, options: q.options,
     // Pictures all show on the reveal; a video stays where it stopped, and goes on.
     clues: reveal && !q.whole ? q.clues : q.clues.slice(0, at + 1),
-    value: cluePoints[at]!, mine: r.results[me]?.choice,
+    mine: r.results[me]?.choice,
     answer: reveal ? { correct: q.correct, explanation: q.explanation, rest, poster: q.poster, id: r.id, results: r.results, until } : undefined,
   }
 }

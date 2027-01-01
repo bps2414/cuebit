@@ -70,7 +70,9 @@ export function updateRecord(s: Settings, score: number): number {
   const speed = mode.calm ? 'off' : s.speed
   const level = mode.hard || mode.twist.muffle === 'open' ? 'fixed' : s.level
   const rounds = mode.rule === 'lives' ? 'all' : s.rounds
-  const key = isQuiz(s.mode) ? `record:${s.mode}:${rounds}` : `record:${s.mode}:${rounds}:${s.seconds}:${speed}:${s.hints}:${level}`
+  // Records from before these points changed could no longer be beaten.
+  const rules = speed !== 'off' || mode.rule === 'bet' || mode.twist.ask === 'pair' ? ':2' : ''
+  const key = isQuiz(s.mode) ? `record:${s.mode}:${rounds}` : `record:${s.mode}:${rounds}:${s.seconds}:${speed}:${s.hints}:${level}${rules}`
   const best = read(key, 0)
   if (score > best) write(key, score)
   return best

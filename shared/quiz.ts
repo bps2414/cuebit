@@ -43,8 +43,6 @@ export interface QuizView extends Pick<Question, 'prompt' | 'clues' | 'options'>
   i: number
   startAt: number
   endsAt: number
-  /** What a right answer is worth now. */
-  value: number
   mine?: number
   answer?: Pick<Question, 'correct' | 'explanation'> & { rest?: Rest; poster?: Media; /** For this device to remember what it has seen. */ id?: string; results: Record<number, Result>; until: number }
 }
@@ -57,3 +55,9 @@ export interface QuizReview {
 }
 
 export const cluePoints = [1000, 700, 400] as const
+
+/** A clue nobody had time to use yet costs nothing: the value drops this long after it comes out. */
+const CLUE_GRACE_MS = 1000
+/** What a right answer is worth. The server pays by it and every screen shows it. */
+export const clueValueAt = (ms: number, span: number): number =>
+  cluePoints[Math.max(0, Math.min(cluePoints.length - 1, Math.floor((ms - CLUE_GRACE_MS) / (span / cluePoints.length))))]!
