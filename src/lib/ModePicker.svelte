@@ -2,11 +2,14 @@
   import { categoryOf, GROUPS, isQuiz, MODES, type ModeId } from '../../shared/modes.ts'
   import { lastPlayed } from './store.ts'
   import { topicModes, topics } from './topics.ts'
+  import { desktop } from './device.svelte.ts'
   import Icon from './Icon.svelte'
+  import Sheet from './Sheet.svelte'
 
   let { value, onpick, room = false }: { value: ModeId; onpick: (m: ModeId) => void; room?: boolean } = $props()
   let expanded = $state(false)
   let peek = $state<ModeId | null>(null)
+  let listing = $state(false)
   const category = $derived(categoryOf(value))
   const ids = $derived(topicModes(category))
   const groups = $derived(isQuiz(value) ? [...new Set(ids.map((id) => MODES[id].group))] : GROUPS)
@@ -18,6 +21,7 @@
 
   function pick(id: ModeId) {
     peek = null
+    listing = false
     expanded = false
     onpick(id)
   }
@@ -37,6 +41,13 @@
   </button>
 {/snippet}
 
+{#snippet draw()}
+  <button type="button" class="draw" disabled={!others.length} onclick={() => pick(others[Math.floor(Math.random() * others.length)]!)}>Sortear</button>
+{/snippet}
+{#snippet card()}
+  <span><b class="title"><span class={value}>{MODES[value].name}</span></b><small>{MODES[value].text}{MODES[value].solo ? '' : ' Só em sala.'}</small></span>
+{/snippet}
+
 <section style:--accent={'hsl(' + topics[category]!.hue + ' 85% 82%)'}>
   <div class="topics" role="group" aria-label="Categoria">
     {#each Object.entries(topics) as [name, topic] (name)}
@@ -46,9 +57,32 @@
       </button>
     {/each}
   </div>
+  {#if !desktop.current}
+    {#if ids.length > 1}
+      <button type="button" class="row-btn current" onclick={() => (listing = true)} aria-haspopup="dialog">
+        {@render card()}<span class="swap">Trocar<Icon name="next" size={18} /></span>
+      </button>
+    {:else}<div class="row-btn current">{@render card()}</div>{/if}
+    <Sheet bind:open={listing} title="Modos" extra={draw}>
+      {#each groups as group (group)}
+        <h3>{group}</h3>
+        <ul class="modes">
+          {#each ids.filter((id) => MODES[id].group === group) as id (id)}
+            <li>
+              <button type="button" aria-pressed={id === value} onclick={() => pick(id)}>
+                <b class="title"><span class={id}>{MODES[id].name}</span></b>
+                {#if id === value}<Icon name="check" size={20} />{:else if !MODES[id].solo}<em><Icon name="people" size={16} />Sala</em>{/if}
+                <small>{MODES[id].text}</small>
+              </button>
+            </li>
+          {/each}
+        </ul>
+      {/each}
+    </Sheet>
+  {:else}
   <div class="top">
     <h2>{expanded ? 'Todos os modos' : ids.length > 1 ? 'Em destaque' : 'Modo único'}</h2>
-    {#if ids.length > 1}<button type="button" class="draw" disabled={!others.length} onclick={() => pick(others[Math.floor(Math.random() * others.length)]!)}>Sortear</button>{/if}
+    {#if ids.length > 1}{@render draw()}{/if}
   </div>
   {#if expanded}
     <div class="groups">
@@ -70,6 +104,7 @@
     <b>{shown.name}{shown.name.endsWith('?') ? '' : '.'}</b> {shown.text}
     {#if !shown.solo}<span><Icon name="people" size={18} /> Só em sala</span>{/if}
   </p>
+  {/if}
   {#if isQuiz(value) && !room}
     <!-- TVmaze and TMDB require this somewhere in the app. -->
     <details>
@@ -88,7 +123,7 @@
       {/if}
     </details>
   {/if}
-  {#if ids.length > 1}<button type="button" class="explore" aria-expanded={expanded} onclick={() => (expanded = !expanded)}>
+  {#if desktop.current && ids.length > 1}<button type="button" class="explore" aria-expanded={expanded} onclick={() => (expanded = !expanded)}>
     <Icon name={expanded ? 'back' : 'plus'} size={18} />
     {expanded ? 'Voltar aos destaques' : 'Explorar modos (' + ids.length + ')'}
   </button>{/if}
@@ -128,10 +163,48 @@
     color: var(--accent);
     border-color: currentColor;
   }
-  .topics button:hover { background: var(--fill) }
+  @media (hover: hover) { .topics button:hover { background: var(--fill) } }
   @media (max-width: 540px) {
     /* Four fit in a line when the longest one may take more room. */
     .topics button { flex: auto; white-space: nowrap }
+  }
+  .current .title {
+    color: var(--accent);
+    font-size: 1.5rem;
+    font-weight: 750;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+  }
+  .current small { margin-top: 5px }
+  .current .foco { filter: none }
+  .row-btn .swap {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 2px;
+    font-weight: 700;
+  }
+  .modes { margin: 4px calc(var(--pad) * -1) 0 }
+  .modes button {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 2px 12px;
+    align-items: center;
+    width: 100%;
+    min-height: 64px;
+    padding: 11px var(--pad);
+  }
+  .modes button:active { background: var(--fill) }
+  .modes button[aria-pressed='true'] { background: var(--fill-up) }
+  .modes .title { font-size: 1.1875rem; font-weight: 720; line-height: 1.25 }
+  .modes small { grid-column: 1 / -1; color: var(--soft); font-size: .9375rem; line-height: 1.35 }
+  .modes em {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--soft);
+    font-size: .875rem;
+    font-style: normal;
   }
   .explore {
     display: flex;

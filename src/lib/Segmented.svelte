@@ -40,11 +40,29 @@
     white-space: nowrap;
     transition: background-color 0.2s;
   }
-  button:hover {
-    background: var(--fill);
+  @media (hover: hover) {
+    button:hover {
+      background: var(--fill);
+    }
   }
   button[aria-pressed='true'] {
     background: #fff;
     color: var(--ink);
+  }
+  /* Phones: the whole width, in equal parts big enough for a thumb. */
+  @media (max-width: 1023px) {
+    fieldset {
+      width: 100%;
+    }
+    div {
+      display: grid;
+      grid-auto-flow: column;
+      grid-auto-columns: minmax(0, 1fr);
+    }
+    button {
+      min-width: 0;
+      height: 48px;
+      padding: 0 4px;
+    }
   }
 </style>

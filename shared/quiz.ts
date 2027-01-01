@@ -36,6 +36,7 @@ export interface Result {
   choice: number
   points: number
   hit: boolean
+  ms: number
 }
 
 export interface QuizView extends Pick<Question, 'prompt' | 'clues' | 'options'> {
@@ -45,7 +46,7 @@ export interface QuizView extends Pick<Question, 'prompt' | 'clues' | 'options'>
   /** What a right answer is worth now. */
   value: number
   mine?: number
-  answer?: Pick<Question, 'correct' | 'explanation'> & { rest?: Rest; poster?: Media; results: Record<number, Result>; until: number }
+  answer?: Pick<Question, 'correct' | 'explanation'> & { /** What this player should not be asked again soon. */ id: string; rest?: Rest; poster?: Media; results: Record<number, Result>; until: number }
 }
 
 export interface QuizReview {

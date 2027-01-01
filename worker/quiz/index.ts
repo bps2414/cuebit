@@ -4,6 +4,7 @@ import { shuffle } from '../../shared/random.ts'
 const STEP_MS = 5000
 
 export interface QuizRound {
+  id: string
   question: Question
   startAt: number
   endsAt: number
@@ -14,9 +15,10 @@ export interface QuizRound {
   files: { token: string; key: string; /** Closed until the reveal. */ late?: boolean }[]
 }
 
-export function deal(q: Question, files: QuizRound['files']): QuizRound {
+export function deal(id: string, q: Question, files: QuizRound['files']): QuizRound {
   const order = shuffle(q.options.map((_, i) => i))
   return {
+    id,
     question: { ...q, options: order.map((i) => q.options[i]!), correct: order.indexOf(q.correct) },
     startAt: 0, endsAt: 0, results: {}, last: 0, files,
   }
@@ -46,7 +48,7 @@ export function nextQuizEvent(r: QuizRound, now: number) {
 export function solve(r: QuizRound, n: number, choice: number, now: number) {
   if (!Number.isInteger(choice) || r.question.options[choice] === undefined) return false
   const hit = choice === r.question.correct
-  r.results[n] = { choice, points: hit ? cluePoints[step(r, now)]! : 0, hit }
+  r.results[n] = { choice, points: hit ? cluePoints[step(r, now)]! : 0, hit, ms: Math.max(0, now - r.startAt) }
   return true
 }
 
@@ -66,7 +68,7 @@ export function quizView(r: QuizRound, i: number, me: number, reveal: boolean, u
     // Pictures all show on the reveal; a video stays where it stopped, and goes on.
     clues: reveal && !q.whole ? q.clues : q.clues.slice(0, at + 1),
     value: cluePoints[at]!, mine: r.results[me]?.choice,
-    answer: reveal ? { correct: q.correct, explanation: q.explanation, rest, poster: q.poster, results: r.results, until } : undefined,
+    answer: reveal ? { id: r.id, correct: q.correct, explanation: q.explanation, rest, poster: q.poster, results: r.results, until } : undefined,
   }
 }
 

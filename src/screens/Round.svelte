@@ -1,19 +1,22 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte'
   import { CURSE_IDS, CURSES, LIVES, MODES, twistLabel, type Mode } from '../../shared/modes.ts'
-  import { coverUrl, pairCode, pairOf, type Snapshot } from '../../shared/types.ts'
+  import { speedOf, valueAt } from '../../shared/score.ts'
+  import { CHAT_REACTIONS, coverUrl, pairCode, pairOf, type Snapshot } from '../../shared/types.ts'
+  import { along, DRAIN, FADE } from '../lib/along.ts'
   import { isPlaying, level, onPlayState, unlock } from '../lib/audio.ts'
   import { paintBlurred } from '../lib/blur.ts'
   import type ChatType from '../lib/Chat.svelte'
   import { desktop, lite } from '../lib/device.svelte.ts'
   import FitTitle from '../lib/FitTitle.svelte'
-  import { formatList, formatNum } from '../lib/format.ts'
+  import { formatList, formatNum, formatSeconds } from '../lib/format.ts'
   import type { Game } from '../lib/game.svelte.ts'
   import { roundHue } from '../lib/hue.ts'
   import Icon from '../lib/Icon.svelte'
   import Volume from '../lib/Volume.svelte'
+  import Who from '../lib/Who.svelte'
 
-  let { game, snap, go }: { game: Game; snap: Snapshot; go: (to: string) => void } = $props()
+  let { game, snap }: { game: Game; snap: Snapshot } = $props()
 
   const r = $derived(snap.round!)
   const mode: Mode = $derived(MODES[snap.settings.mode])
@@ -24,6 +27,13 @@
   const started = $derived(snap.phase !== 'load' && game.now >= r.startAt)
   const countdown = $derived(snap.phase === 'play' && r.i === 0 ? Math.ceil((r.startAt - game.now) / 1000) : 0)
   const startAt = $derived(r.startAt)
+  const endsAt = $derived(r.endsAt)
+  const until = $derived(answer?.until ?? 0)
+  const locked = $derived(r.myPick !== null)
+  const speed = $derived(speedOf(mode, snap.settings.speed))
+  /** When this player answered, by their own screen. The server pays by the same measure. */
+  let took = $state<number | null>(null)
+  const worth = $derived(mode.rule === 'steal' ? 500 : valueAt(locked && took !== null ? took : game.now - r.startAt, span, speed, r.twist.ask))
   const seconds = $derived(
     snap.phase === 'load'
       ? snap.settings.seconds + (r.twist.ask === 'type' ? 5 : 0)
@@ -37,11 +47,21 @@
   const gain = $derived(answer?.gains[snap.me] ?? 0)
   const show = formatNum
   const out = $derived(me.outAt !== null && !(snap.phase === 'reveal' && me.outAt === r.i))
-  const locked = $derived(r.myPick !== null)
   const mine = $derived(answer?.picks[snap.me])
   const hit = $derived(!!answer && mine?.i === answer.correct)
   const nameOf = (n: number) => (n === snap.me ? 'você' : (playerById.get(n)?.name ?? 'alguém'))
   const names = formatList
+
+  const missing = $derived(snap.players.filter((p) => p.on && p.outAt === null && !p.answered && p.n !== snap.me).map((p) => p.name))
+  /** The sum behind the points, so that nobody has to guess where they came from. */
+  const sum = $derived.by(() => {
+    if (!mine?.value || mode.rule === 'bank' || out) return ''
+    const parts = [`Respondeu em ${formatSeconds(mine.ms)}: ${show(mine.value)}`]
+    if (mine.bonus) parts.push(`+${mine.bonus} por ${me.streak} seguidas`)
+    if (mine.times === 0.5) parts.push('metade por causa da dica')
+    else if (mine.times !== 1) parts.push(`× ${show(mine.times)}`)
+    return parts.join(', ')
+  })
 
   const source = $derived.by(() => {
     const owners = answer?.song.owners ?? []
@@ -74,7 +94,6 @@
   let text = $state('')
   let shake = $state(false)
   let field = $state<HTMLInputElement>()
-  let menu = $state<HTMLDialogElement>()
   let glowEl = $state<HTMLElement>()
   let sharpEl = $state<HTMLElement>()
   let ChatComp = $state.raw<typeof ChatType | null>(null)
@@ -92,6 +111,7 @@
     bet = 1
     text = ''
     marks = []
+    took = null
   })
   $effect(() => {
     if (started && r.twist.ask === 'type' && snap.phase === 'play') field?.focus()
@@ -105,36 +125,37 @@
     return () => clearTimeout(t)
   })
 
-  /** Runs along the round by itself, without the page redrawing on every frame. */
-  const along = (frames: Keyframe[]) => (el: HTMLElement) => {
-    if (span <= 0) return
-    const run = el.animate(frames, { duration: span, delay: startAt - untrack(() => game.clock()), fill: 'both' })
-    return () => run.cancel()
-  }
-  const fadeOut: Keyframe[] = [{ opacity: 1 }, { opacity: 0 }]
   const blurThumb = (url: string) => (canvas: HTMLCanvasElement) =>
     paintBlurred(canvas, url, { size: 48, blur: 6, fallbackSize: 8 })
   const blurReveal = (url: string) => (canvas: HTMLCanvasElement) =>
     paintBlurred(canvas, url, { size: 64, blur: 4, fallbackSize: 12 })
 
   const canNext = $derived(!!answer && (snap.solo || (snap.host === snap.me && answer.saboteur === null && mode.rule !== 'bank')))
-  const canHint = $derived(snap.phase === 'play' && !out && !locked && started && !r.cut.length && !r.clue && snap.hints > 0)
+  const canHint = $derived(!game.busy('hint') && snap.phase === 'play' && !out && !locked && started && !r.cut.length && !r.clue && snap.hints > 0)
 
   function pick(i: number) {
     if (snap.phase !== 'play' || !started || locked || out || i >= r.options.length || r.cut.includes(i)) return
     if (two) {
       marks = marked.includes(i) ? marked.filter((m) => m !== i) : [...marked, i].slice(-2)
-      if (marked.length === 2) game.send({ t: 'answer', i: r.i, pick: pairCode(marked[0]!, marked[1]!) })
+      if (marked.length === 2) send(pairCode(marked[0]!, marked[1]!))
       return
     }
-    game.send({ t: 'answer', i: r.i, pick: i, bet })
+    send(i)
   }
+  function send(choice: number) {
+    took = game.since(r.startAt)
+    navigator.vibrate?.(12)
+    game.act({ t: 'answer', i: r.i, pick: choice, bet, at: took })
+  }
+  const next = () => game.act({ t: 'next', i: r.i })
+  const bank = () => game.act({ t: 'bank', i: r.i })
+  const hint = () => game.act({ t: 'hint', i: r.i })
   const typing = (target: EventTarget | null) =>
     target instanceof HTMLElement &&
     (target.isContentEditable || target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement)
 
   function keys(e: KeyboardEvent) {
-    if (typing(e.target) || e.metaKey || e.ctrlKey || e.altKey || e.repeat || menu?.open) return
+    if (typing(e.target) || e.metaKey || e.ctrlKey || e.altKey || e.repeat || game.exiting) return
     const key = e.key.toLowerCase()
     if (key === 't' && desktop.current && !snap.solo) {
       e.preventDefault()
@@ -143,12 +164,12 @@
     }
     const n = Number(e.key)
     if (n >= 1 && n <= r.options.length) return pick(n - 1)
-    if (key === 'd' && canHint) return game.send({ t: 'hint', i: r.i })
+    if (key === 'd' && canHint) return hint()
     const stake = ['q', 'w', 'e'].indexOf(key)
     if (stake >= 0 && mode.rule === 'bet' && !answer && !locked) return void (bet = stake + 1)
-    if (key === 'g' && answer && me.pot > 0) return game.send({ t: 'bank', i: r.i })
+    if (key === 'g' && answer && me.pot > 0) return bank()
     // A focused button already answers to Enter on its own.
-    if (canNext && (key === 'arrowright' || (key === 'enter' && !(e.target instanceof HTMLButtonElement)))) game.send({ t: 'next', i: r.i })
+    if (canNext && (key === 'arrowright' || (key === 'enter' && !(e.target instanceof HTMLButtonElement)))) next()
   }
 
   // The light behind breathes with the low end of the song, driving transforms directly on GPU layers.
@@ -218,6 +239,7 @@
         {:else}
           <span class="tick done">{#if p.answered}<Icon name="check" size={18} /><span class="sr">já respondeu</span>{/if}</span>
         {/if}
+        <Who n={p.n} name={p.name} off={!p.on || p.away} />
         <span class="name">{p.name}</span>
         {#if mode.rule === 'lives'}
           <span class="num">{p.outAt === -1 ? 'só olhando' : p.outAt !== null ? 'fora' : `${p.lives} ${p.lives === 1 ? 'vida' : 'vidas'}`}</span>
@@ -227,6 +249,17 @@
       </li>
     {/each}
   </ol>
+{/snippet}
+
+{#snippet actions()}
+  {#if mode.rule === 'bank' && me.pot > 0}
+    <button class="btn main" onclick={bank}>Guardar {show(me.pot)}</button>
+  {/if}
+  {#if canNext}
+    <button class={['btn next', { main: !me.pot }]} disabled={game.busy('next')} onclick={next}>
+      <i {@attach along(game, DRAIN, game.clock(), until)}></i>{last ? 'Ver resultado' : me.pot ? 'Arriscar' : 'Próxima'}<Icon name="next" size={20} />
+    </button>
+  {/if}
 {/snippet}
 
 <div class={['round', { reveal: !!answer, room: !snap.solo, reading: !!r.verses && !answer }]}>
@@ -254,7 +287,7 @@
   </div>
 
   <header>
-    <button class="icon-btn" onclick={() => (snap.solo ? go('/') : menu?.showModal())} aria-label="Sair da partida"><Icon name="x" /></button>
+    <button class="icon-btn" onclick={() => (game.exiting = true)} aria-label="Sair da partida"><Icon name="x" /></button>
     <p class="num">
       {#if mode.rule === 'lives'}Música {r.i + 1}{:else}{r.i + 1} de {snap.total}{/if}
     </p>
@@ -298,13 +331,9 @@
         <p class={['num', { hit: hit || gain > 0 }]}>
           {#if first && Number(first) !== snap.me}{nameOf(Number(first))} levou essa{:else}{verdict}{/if}
           {#if !hit && gain < 0 && mode.rule !== 'bank'}<span class="loss">{gain}</span>{/if}
+          {#if sum}<small>{sum}</small>{/if}
         </p>
-        {#if mode.rule === 'bank' && me.pot > 0}
-          <button class="btn main" onclick={() => game.send({ t: 'bank', i: r.i })}>Guardar {show(me.pot)}</button>
-        {/if}
-        {#if canNext}
-          <button class={['btn', { main: !me.pot }]} onclick={() => game.send({ t: 'next', i: r.i })}>{last ? 'Ver resultado' : me.pot ? 'Arriscar' : 'Próxima'}<Icon name="next" size={20} /></button>
-        {/if}
+        {#if desktop.current}{@render actions()}{/if}
       </div>
 
       {#if mode.rule === 'bank' && me.pot > 0}
@@ -315,7 +344,7 @@
           <p>A sabotagem é sua. Como os outros vão ouvir a próxima?</p>
           <div>
             {#each CURSE_IDS as id (id)}
-              <button class={['btn', { main: answer.curse === id }]} aria-pressed={answer.curse === id} onclick={() => game.send({ t: 'curse', i: r.i, id })}>{CURSES[id].name}</button>
+              <button class={['btn', { main: answer.curse === id }]} aria-pressed={answer.curse === id} onclick={() => game.act({ t: 'curse', i: r.i, id })}>{CURSES[id].name}</button>
             {/each}
           </div>
         </div>
@@ -326,6 +355,17 @@
       {#if !snap.solo && !desktop.current}
         {@render board()}
       {/if}
+      {#if !desktop.current}
+        <div class="thumb-bar">
+          {#if !snap.solo}
+            <div class="reactions" role="group" aria-label="Reagir">
+              {#each CHAT_REACTIONS as emoji (emoji)}<button onclick={() => game.sendChat(emoji, true)} aria-label="Reagir com {emoji}">{emoji}</button>{/each}
+            </div>
+          {/if}
+          {#if canNext || me.pot > 0}<div class="actions">{@render actions()}</div>
+          {:else}<p class="soon"><span><i {@attach along(game, DRAIN, game.clock(), until)}></i></span>{last ? 'O resultado já vem' : 'A próxima já vem'}</p>{/if}
+        </div>
+      {/if}
     {:else}
       <div class="ask">
         <h1>
@@ -335,9 +375,12 @@
           {:else if r.curse}Limpa pra você, sabotada pros outros
           {:else}{twistLabel(r.twist)}{/if}
         </h1>
-        <span class={['time num', { hurry: seconds <= 5 && started }]}>{seconds}</span>
+        <span class="clock">
+          <span class={['time num', { hurry: seconds <= 5 && started }]}>{seconds}</span>
+          {#if started && !out && speed !== 'off' && (!locked || took !== null)}<small class="num">{locked ? 'valendo' : 'vale'} {show(worth)}</small>{/if}
+        </span>
       </div>
-      <div class="bar" role="presentation"><i {@attach along([{ transform: 'none' }, { transform: 'scaleX(0)' }])}></i></div>
+      <div class="bar" role="presentation"><i {@attach along(game, DRAIN, startAt, endsAt)}></i></div>
 
       {#if r.verses}
         <blockquote class="verses" aria-live="polite">
@@ -350,14 +393,15 @@
 
       {#if r.twist.ask === 'type'}
         {#if locked}
-          <p class="wait">Acertou! {snap.solo ? '' : 'Esperando os outros.'}</p>
+          <p class="wait">Acertou!</p>
         {:else}
           <form
             class={['field', { shake }]}
             onsubmit={(e) => {
               e.preventDefault()
               if (!text.trim() || out || !started) return
-              game.send({ t: 'guess', i: r.i, text })
+              took = game.since(r.startAt)
+              game.act({ t: 'guess', i: r.i, text, at: took })
               text = ''
             }}
           >
@@ -388,7 +432,7 @@
                   {#if r.twist.muffle === 'open'}
                     <span class="thumb">
                       <img src={coverUrl(o.cover, 120)} alt="" width="52" height="52" decoding="async" />
-                      <canvas class="thumb-blur" width="48" height="48" aria-hidden="true" {@attach blurThumb(coverUrl(o.cover, 120))} {@attach along(fadeOut)}></canvas>
+                      <canvas class="thumb-blur" width="48" height="48" aria-hidden="true" {@attach blurThumb(coverUrl(o.cover, 120))} {@attach along(game, FADE, startAt, endsAt)}></canvas>
                     </span>
                   {:else}
                     <img src={coverUrl(o.cover, 120)} alt="" width="52" height="52" decoding="async" />
@@ -407,17 +451,20 @@
       {/if}
       {#if r.clue && !r.verses}<p class="clue">{r.clue}</p>
       {:else if canHint}
-        <button class="help" onclick={() => game.send({ t: 'hint', i: r.i })}>
+        <button class="help" onclick={hint}>
           <b>{r.verses ? 'Mais um verso' : r.twist.ask === 'type' ? 'Dica: artista e iniciais' : r.options.length > 4 ? 'Dica: tirar três erradas' : two ? 'Dica: tirar uma errada' : 'Dica: tirar duas erradas'}</b>
           <span class="num">{mode.rule === 'bank' ? 'o risco não dobra' : 'vale metade'}, {snap.hints === 1 ? 'resta 1' : `restam ${snap.hints}`}</span>
         </button>
       {/if}
       {#if !snap.solo && !desktop.current}
-        <ul class="answered" aria-label="Quem já respondeu">
-          {#each snap.players.filter((p) => p.on && p.outAt === null) as p (p.n)}
-            <li class={{ done: p.answered }}>{#if p.answered}<Icon name="check" size={16} />{/if}{p.name}</li>
-          {/each}
-        </ul>
+        <div class="crowd">
+          <ul aria-label="Quem já respondeu">
+            {#each snap.players.filter((p) => p.on && p.outAt === null) as p (p.n)}
+              <li><Who n={p.n} name={p.name} done={p.answered} off={p.away} /><span class="sr">{p.name}{p.answered ? ', respondeu' : ''}</span></li>
+            {/each}
+          </ul>
+          {#if locked && missing.length}<p>{missing.length > 1 ? 'Faltam' : 'Falta'} {names(missing.length > 3 ? [...missing.slice(0, 2), `mais ${missing.length - 2}`] : missing)}</p>{/if}
+        </div>
       {/if}
     {/if}
     {#if desktop.current}
@@ -448,18 +495,6 @@
     </aside>
   {/if}
 
-  <dialog bind:this={menu} aria-label="Sair da partida" onclick={(e) => e.target === menu && menu?.close()}>
-    <div>
-      <h2>Sala {snap.code}</h2>
-      <p>Se você sair, a sala continua aberta e dá pra voltar pela tela inicial.</p>
-      <button class="btn main" onclick={() => menu?.close()}>Continuar jogando</button>
-      {#if snap.host === snap.me}
-        <button class="btn" onclick={() => game.send({ t: 'lobby' })}>Parar e levar todos pra sala</button>
-      {/if}
-      <button class="btn" onclick={() => go('/')}>Sair</button>
-    </div>
-  </dialog>
-
   {#if !hears && !r.verses}
     <p class="speaker"><Icon name="sound" size={18} />
       {#if snap.tvAudio === 'waiting'}Reconecte a TV ou ative o som nela
@@ -475,8 +510,11 @@
   .round {
     position: relative;
     display: grid;
-    grid-template-rows: auto minmax(20svh, 1fr) auto;
+    grid-template-rows: auto minmax(6svh, 1fr) auto;
     min-height: 100svh;
+  }
+  .reveal {
+    grid-template-rows: auto minmax(20svh, 1fr) auto;
   }
   .stage {
     position: absolute;
@@ -697,10 +735,23 @@
     transform-origin: left;
     will-change: transform;
   }
+  .clock {
+    flex: none;
+    text-align: right;
+  }
+  .clock small {
+    display: block;
+    margin-top: 7px;
+    color: var(--soft);
+    font-size: 0.9375rem;
+    font-weight: 650;
+    line-height: 1;
+    white-space: nowrap;
+  }
   .options {
     display: grid;
     gap: 9px;
-    transition: opacity 0.3s;
+    transition: opacity 0.12s;
   }
   .waiting {
     opacity: 0;
@@ -713,14 +764,15 @@
     padding: 9px 18px;
     border-radius: 18px;
     background: rgb(16 14 20 / 0.5);
+    /* The tap answers at once; only what follows may take its time. */
     transition:
-      background-color 0.2s,
-      color 0.2s,
-      opacity 0.3s,
+      opacity 0.25s,
       transform 0.25s var(--ease);
   }
-  .option:hover:not(:disabled) {
-    background: rgb(16 14 20 / 0.75);
+  @media (hover: hover) {
+    .option:hover:not(:disabled) {
+      background: rgb(16 14 20 / 0.75);
+    }
   }
   .option:active:not(:disabled) {
     transform: scale(0.98);
@@ -824,14 +876,18 @@
     flex-wrap: wrap;
     gap: 0 10px;
     align-items: center;
-    min-height: 44px;
-    margin-top: 10px;
-    padding: 0 4px;
+    min-height: 48px;
+    margin-top: 12px;
+    padding: 8px 18px;
+    border: 1px solid var(--line);
+    border-radius: 24px;
+    line-height: 1.25;
+  }
+  .help:active {
+    background: var(--fill-up);
   }
   .help b {
     font-weight: 700;
-    text-decoration: underline;
-    text-underline-offset: 0.22em;
   }
   .help span {
     color: var(--soft);
@@ -842,27 +898,6 @@
     font-weight: 700;
     letter-spacing: 0.04em;
     overflow-wrap: anywhere;
-  }
-  dialog {
-    width: min(420px, calc(100vw - 32px));
-    padding: 0;
-    border: 0;
-    border-radius: 28px;
-    background: #221e29;
-    color: #fff;
-    box-shadow: 0 30px 80px -20px rgb(0 0 0 / 0.8);
-  }
-  dialog::backdrop {
-    background: rgb(16 14 20 / 0.7);
-  }
-  dialog div {
-    display: grid;
-    gap: 10px;
-    padding: 24px;
-  }
-  dialog p {
-    margin-bottom: 10px;
-    color: var(--soft);
   }
   .option > span:not(.thumb) {
     flex: 1;
@@ -921,21 +956,96 @@
     background: #fff;
     color: var(--ink);
   }
-  .answered {
+  .crowd {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px 16px;
+    align-items: center;
+    gap: 8px 14px;
+    min-height: 36px;
     margin-top: 16px;
     color: var(--soft);
   }
-  .answered li {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
+  .crowd ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    font-size: 0.875rem;
   }
-  .answered .done {
-    color: #fff;
-    font-weight: 650;
+  /* Phones: what comes next stays under the thumb while the rest scrolls behind. */
+  .thumb-bar {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    display: grid;
+    gap: 10px;
+    margin-top: 20px;
+    padding: 12px 0 max(16px, env(safe-area-inset-bottom));
+  }
+  .thumb-bar::before {
+    content: '';
+    position: absolute;
+    inset: 0 calc(50% - 50vw);
+    z-index: -1;
+    background: rgb(16 14 20 / 0.92);
+  }
+  .actions {
+    display: flex;
+    gap: 10px;
+  }
+  .actions .btn {
+    flex: 1;
+    min-height: 58px;
+    border-radius: 29px;
+  }
+  .next {
+    position: relative;
+    overflow: hidden;
+  }
+  /* How long until it goes on by itself. */
+  .next i {
+    position: absolute;
+    inset: auto 0 0;
+    height: 4px;
+    background: currentColor;
+    opacity: 0.4;
+    transform-origin: left;
+  }
+  .soon {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-height: 32px;
+    color: var(--soft);
+  }
+  .soon span {
+    flex: 1;
+    height: 5px;
+    border-radius: 3px;
+    background: rgb(255 255 255 / 0.2);
+    overflow: hidden;
+  }
+  .soon i {
+    display: block;
+    height: 100%;
+    background: #fff;
+    transform-origin: left;
+  }
+  .reactions {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 6px;
+  }
+  .reactions button {
+    min-height: 48px;
+    border-radius: 16px;
+    background: var(--fill);
+    font-size: 1.375rem;
+    text-align: center;
+    transition: transform 0.2s var(--ease);
+  }
+  .reactions button:active {
+    background: rgb(255 255 255 / 0.28);
+    transform: scale(0.9);
   }
   .tip,
   .wait {
@@ -989,7 +1099,7 @@
     justify-content: space-between;
     gap: 14px;
     min-height: 54px;
-    margin-top: 22px;
+    margin-top: 18px;
   }
   .verdict p {
     font-size: 1.125rem;
@@ -1001,6 +1111,15 @@
     font-weight: 850;
     letter-spacing: -0.02em;
     color: var(--right);
+  }
+  .verdict small {
+    display: block;
+    margin-top: 6px;
+    color: var(--soft);
+    font-size: 0.9375rem;
+    font-weight: 500;
+    letter-spacing: 0;
+    line-height: 1.35;
   }
   .loss {
     margin-left: 6px;
@@ -1088,11 +1207,35 @@
     }
   }
 
+  /* A phone on its side has no height to spare: the answers sit two by two. */
+  @media (max-width: 1023px) and (orientation: landscape) and (max-height: 520px) {
+    .options:not(.covers) {
+      grid-template-columns: 1fr 1fr;
+    }
+    .option {
+      min-height: 52px;
+    }
+    main {
+      max-width: 860px;
+    }
+  }
+  @media (max-width: 1023px) {
+    main {
+      padding-bottom: max(18px, env(safe-area-inset-bottom));
+    }
+    .reveal main {
+      padding-bottom: 0;
+    }
+  }
+
   /* Desktop: the question takes the whole table, the score sits beside it, and the reveal opens the cover. */
   @media (min-width: 1024px) {
     .round {
       grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
       grid-template-rows: auto 1fr;
+    }
+    .next {
+      min-width: 160px;
     }
     .room {
       grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 320px;
@@ -1148,6 +1291,10 @@
     }
     .time {
       font-size: 5.5rem;
+    }
+    .clock small {
+      margin-top: 12px;
+      font-size: 1.125rem;
     }
     .bar {
       height: 6px;

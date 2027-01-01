@@ -22,7 +22,7 @@ async function route(req: Request, env: Env): Promise<Response> {
   const { success } = await limiter.limit({ key: req.headers.get('cf-connecting-ip') ?? 'local' })
   if (!success) return fail('Calma aí, muitos pedidos seguidos. Espere um minuto.', 429)
   if (req.method === 'POST') {
-    if (Number(req.headers.get('content-length') ?? 0) > 20_000) return fail('Pedido grande demais.', 413)
+    if (Number(req.headers.get('content-length') ?? 0) > 40_000) return fail('Pedido grande demais.', 413)
   }
 
   switch (at) {
@@ -54,7 +54,7 @@ async function route(req: Request, env: Env): Promise<Response> {
       if (!/^[\w-]{16,64}$/.test(pid)) return fail('Recarregue a página e tente de novo.')
       const solo = body.solo === true
       const strings = Array.isArray(body.lists) ? body.lists.map(String).slice(0, MAX_LISTS) : []
-      const avoid = Array.isArray(body.avoid) ? body.avoid.map(String).slice(-400) : []
+      const avoid = Array.isArray(body.avoid) ? body.avoid.map(String).slice(-1000) : []
       const settings = cleanSettings(
         DEFAULT_SETTINGS,
         body.settings as object | undefined,

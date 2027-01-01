@@ -9,7 +9,8 @@
   import { formatList } from '../lib/format.ts'
   import { Game } from '../lib/game.svelte.ts'
   import Icon from '../lib/Icon.svelte'
-  import { loadName, saveName, saveRoom } from '../lib/store.ts'
+  import Sheet from '../lib/Sheet.svelte'
+  import { loadName, loadRoom, saveName, saveRoom } from '../lib/store.ts'
   import { roundHue } from '../lib/hue.ts'
   import type EndType from './End.svelte'
   import type LobbyType from './Lobby.svelte'
@@ -86,6 +87,17 @@
     saveRoom(code)
     game = new Game(code, name.trim())
   }
+  const inGame = $derived(!!snap && (snap.phase === 'load' || snap.phase === 'play' || snap.phase === 'reveal'))
+  /** One more step in the history, so that the phone's back gesture asks before leaving a game. Browsers only honour it after a tap. */
+  function guard() {
+    if (game && !tv && history.state?.guard !== code) history.pushState({ guard: code }, '')
+  }
+  function back() {
+    if (!game || tv || location.pathname.toUpperCase() !== `/S/${code}`) return
+    if (game.chatOpen) game.setChatOpen(false)
+    else if (inGame) game.exiting = true
+    else go('/')
+  }
   let disposed = false
   async function look() {
     missing = ''
@@ -101,7 +113,8 @@
   }
   onMount(() => {
     // svelte-ignore state_referenced_locally
-    if (entered) enter()
+    // The browser throws pages away to save memory: coming back to one leads straight to the same seat.
+    if (entered || (!tv && loadRoom() === code && name.trim())) enter()
     else void look()
   })
   onDestroy(() => {
@@ -110,7 +123,7 @@
   })
 </script>
 
-<svelte:window onkeydown={roomKeys} />
+<svelte:window onkeydown={roomKeys} onpointerup={guard} onpopstate={back} />
 
 <Backdrop {cover} hue={snap && isQuiz(snap.settings.mode) ? topicOf(snap.settings.mode).hue : roundHue(snap?.round?.i ?? 0)} />
 
@@ -123,9 +136,9 @@
   </main>
 {:else if game?.status === 'closed'}
   <main class="gate">
-    <h1>{game.closeCode === 4001 ? 'A sala abriu em outro lugar' : game.closeCode === 4003 ? 'Não deu pra ficar na sala' : 'A conexão caiu'}</h1>
+    <h1>{game.closeCode === 404 ? 'Sala fechada' : game.closeCode === 4001 ? 'A sala abriu em outro lugar' : game.closeCode === 4003 ? 'Não deu pra ficar na sala' : 'A conexão caiu'}</h1>
     <p>{game.notice}</p>
-    <button class="btn main" onclick={() => location.reload()}>Entrar de novo</button>
+    {#if game.closeCode !== 404}<button class="btn main" onclick={() => location.reload()}>Entrar de novo</button>{/if}
     <button class="btn" onclick={() => go('/')}>Ir para o início</button>
   </main>
 {:else if !game && info}
@@ -169,7 +182,7 @@
   {:else if snap.quiz}
     {#key snap.quiz.i}<Quiz {game} {snap} {go} />{/key}
   {:else if snap.round}
-    <Round {game} {snap} {go} />
+    <Round {game} {snap} />
   {:else}
     <main class="gate">
       {#if game.failed}
@@ -178,7 +191,7 @@
         <button
           class="btn main"
           onclick={() => {
-            game?.send({ t: 'again' })
+            game?.act({ t: 'again' })
             if (game) game.failed = ''
           }}>Tentar de novo</button
         >
@@ -224,7 +237,25 @@
       </section>
     </div>
   {/if}
-  {#if game.status === 'lost'}<p class="toast" role="status">Reconectando…</p>
+  {#if !tv}
+    <Sheet bind:open={game.exiting} title={snap.solo ? 'Parar por aqui?' : 'Sair da partida?'}>
+      <div class="leave">
+        <p>{snap.solo ? 'A partida fica guardada. Dá pra continuar pela tela inicial.' : `A sala ${code} continua aberta e dá pra voltar pela tela inicial.`}</p>
+        <button class="btn main" onclick={() => game && (game.exiting = false)}>Continuar jogando</button>
+        {#if !snap.solo && snap.host === snap.me}
+          <button
+            class="btn"
+            onclick={() => {
+              game?.act({ t: 'lobby' })
+              if (game) game.exiting = false
+            }}>Parar e levar todos pra sala</button
+          >
+        {/if}
+        <button class="btn" onclick={() => go('/')}>Sair</button>
+      </div>
+    </Sheet>
+  {/if}
+  {#if game.status === 'lost'}<p class="toast lost" role="status">Reconectando…</p>
   {:else if game.notice}
     <p class="toast" role="alert">{game.notice}</p>
   {/if}
@@ -275,6 +306,23 @@
     font-size: 1rem;
     font-weight: 600;
     box-shadow: 0 12px 32px -8px rgb(0 0 0 / 0.6);
+  }
+  /* A blink in the signal is not worth a word. */
+  .lost {
+    animation: late 0.2s 0.8s both;
+  }
+  @keyframes late {
+    from {
+      opacity: 0;
+    }
+  }
+  .leave {
+    display: grid;
+    gap: 10px;
+  }
+  .leave p {
+    margin-bottom: 10px;
+    color: var(--soft);
   }
   .peek {
     position: fixed;

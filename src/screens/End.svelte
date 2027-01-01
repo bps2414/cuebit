@@ -2,12 +2,14 @@
   import { onMount } from 'svelte'
   import { MODES } from '../../shared/modes.ts'
   import { coverUrl, songCount, songLink, type Snapshot } from '../../shared/types.ts'
+  import { awards } from '../lib/awards.ts'
   import FitTitle from '../lib/FitTitle.svelte'
   import { formatNum } from '../lib/format.ts'
   import type { Game } from '../lib/game.svelte.ts'
   import Icon from '../lib/Icon.svelte'
   import { standings } from '../lib/ranking.ts'
   import { unlock } from '../lib/audio.ts'
+  import Who from '../lib/Who.svelte'
   import { suggestion, loadSettings, saveSettings, updateRecord } from '../lib/store.ts'
 
   let { game, snap, go, onback }: { game: Game; snap: Snapshot; go: (to: string) => void; onback?: () => void } = $props()
@@ -18,6 +20,8 @@
   const suggested = $derived(suggestion(snap.settings.mode, snap.solo))
   const me = $derived(snap.players.find((p) => p.n === snap.me)!)
   const { ranking, tie } = $derived(standings(snap))
+  const honours = $derived(awards(snap))
+  const nameOf = (n: number) => (n === snap.me ? 'Você' : (snap.players.find((p) => p.n === n)?.name ?? 'Alguém'))
   const title = $derived(
     snap.solo ? formatNum(me.score) : mode.rule === 'coop' ? `Vocês fizeram ${formatNum(me.score)}` : tie ? 'Empate' : ranking[0]!.n === snap.me ? 'Você venceu' : `${ranking[0]!.name} venceu`,
   )
@@ -36,7 +40,7 @@
     if (!suggested || busy) return
     if (snap.solo) saveSettings({ ...loadSettings(), mode: suggested })
     busy = true
-    game.send({ t: 'again', mode: suggested })
+    game.act({ t: 'again', mode: suggested })
   }
 
   /** How much each one knows of the others' playlists. */
@@ -89,7 +93,7 @@
           onclick={() => {
             unlock()
             busy = true
-            game.send({ t: 'again' })
+            game.act({ t: 'again' })
           }}>{busy ? 'Preparando…' : snap.solo ? 'Jogar de novo' : 'Revanche'}</button
         >
       {/if}
@@ -107,6 +111,7 @@
         <ol class="ranking">
           {#each ranking as p (p.n)}
             <li>
+              <Who n={p.n} name={p.name} />
               <span class="name">{call(p)}</span>
               <span class="num soft">
                 {#if mode.rule === 'lives'}{p.outAt === -1 ? 'chegou depois' : p.outAt === null ? 'sobreviveu' : `caiu na música ${p.outAt + 1}`}
@@ -116,6 +121,17 @@
             </li>
           {/each}
         </ol>
+      </section>
+    {/if}
+
+    {#if honours.length}
+      <section>
+        <h2>Destaques</h2>
+        <ul class="honours">
+          {#each honours as h (h.title)}
+            <li><Who n={h.n} name={nameOf(h.n)} /><span><b>{h.title}</b>{nameOf(h.n)} {h.text}</span></li>
+          {/each}
+        </ul>
       </section>
     {/if}
 
@@ -185,7 +201,7 @@
   .end {
     max-width: 1120px;
     margin: 0 auto;
-    padding: max(56px, 11svh) var(--pad) 64px;
+    padding: max(36px, 7svh) var(--pad) 96px;
   }
   .end,
   .result {
@@ -207,15 +223,25 @@
     display: flex;
     gap: 10px;
   }
+  @media (max-width: 1023px) {
+    .go .main {
+      flex: 1;
+    }
+    .suggest {
+      min-height: 48px;
+    }
+  }
   section {
     min-width: 0;
   }
   h2 {
     margin-bottom: 10px;
   }
+  .honours li { display: flex; align-items: center; gap: 14px; padding: 9px 0; line-height: 1.35 }
+  .honours b { display: block; font-weight: 750 }
   .ranking li {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     gap: 14px;
     padding: 12px 0;
     border-bottom: 1px solid var(--line);

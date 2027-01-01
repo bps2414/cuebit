@@ -1,6 +1,6 @@
 import type { QuizId } from '../../shared/modes.ts'
 import type { Question } from '../../shared/quiz.ts'
-import { shuffle } from '../../shared/random.ts'
+import { freshFirst } from '../../shared/random.ts'
 
 /** One entry of the pack that `scripts/scenes.mjs` uploads next to the files. */
 interface Scene {
@@ -73,8 +73,7 @@ export async function drawScenes(bucket: R2Bucket, mode: QuizId, code: string, c
   // Pictures only fill in while there are not enough videos for a whole game.
   const videos = all.filter((s) => !s.stills)
   const scenes = mode === 'emojis' ? all.filter((s) => s.emojis?.length === 3) : new Set(videos.map((s) => s.title)).size >= count ? videos : all
-  const seen = new Set(avoid)
-  const fresh = shuffle(scenes).sort((a, b) => Number(seen.has(a.id)) - Number(seen.has(b.id)))
+  const fresh = freshFirst(scenes, avoid, (s) => s.id)
   // The same title twice in a game would give the second one away.
   const titles = new Set<string>()
   const drawn = fresh.filter((s) => !titles.has(s.title) && titles.add(s.title)).slice(0, count)

@@ -50,6 +50,8 @@ export interface PublicPlayer {
   n: number
   name: string
   on: boolean
+  /** Out of the app for a moment: another screen is open or the connection dropped. The seat is kept. */
+  away: boolean
   score: number
   streak: number
   hits: number
@@ -73,6 +75,8 @@ export interface Song {
   artist: string
   cover: string
   vid: string
+  /** The same for one song in any playlist or site, so what was heard is remembered everywhere. */
+  key: string
   owners: number[]
 }
 export interface Option {
@@ -86,6 +90,10 @@ export interface Pick {
   i: number
   ms: number
   pts: number
+  /** Where the points came from: (value + bonus) x times. */
+  value: number
+  bonus: number
+  times: number
 }
 export interface PublicRound {
   i: number
@@ -121,6 +129,14 @@ export interface HistoryItem {
   picks: Record<number, Pick>
 }
 export interface Snapshot {
+  /** Grows with every change, so a late message never undoes a newer one. */
+  v: number
+  /** Server time when this was sent. */
+  now: number
+  /** When the server moves on by itself; 0 when nothing is scheduled. */
+  until: number
+  /** Last message of this device the server dealt with. */
+  ack?: number
   code: string
   solo: boolean
   phase: Phase
@@ -164,9 +180,12 @@ export type ClientMsg =
   | { t: 'ping'; c: number }
   | { t: 'tvAudio'; on: boolean }
   | { t: 'ready'; i: number }
-  | { t: 'answer'; i: number; pick: number; bet?: number }
+  /** `at` is how long after the start the player answered, by their own screen: the trip to the server does not cost points. */
+  | { t: 'answer'; i: number; pick: number; bet?: number; at?: number }
+  | { t: 'sync' }
+  | { t: 'away'; on: boolean }
   | { t: 'curse'; i: number; id: CurseId }
-  | { t: 'guess'; i: number; text: string }
+  | { t: 'guess'; i: number; text: string; at?: number }
   | { t: 'hint'; i: number }
   | { t: 'bank'; i: number }
   | { t: 'heard'; vids: string[] }
@@ -174,7 +193,7 @@ export type ClientMsg =
   | { t: 'agree'; on: boolean }
   | { t: 'next'; i: number }
   | { t: 'again'; mode?: ModeId }
-  | { t: 'solve'; i: number; choice: number }
+  | { t: 'solve'; i: number; choice: number; at?: number }
   | { t: 'settings'; settings: Partial<Settings> }
   | { t: 'addList'; id: string }
   | { t: 'removeList'; id: string; owner: number }

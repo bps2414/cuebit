@@ -38,6 +38,20 @@ browser (src/)  --HTTP-->  Pages (pages/)  -->  Worker (worker/index.ts)  -->  P
 
 After each change the server sends everybody a full `Snapshot`, so reconnecting needs nothing special. Rooms are deleted after a day without anyone.
 
+What keeps the screens in step, in `src/lib/game.svelte.ts`:
+
+- snapshots carry a version, and an older one never replaces a newer one;
+- taps go through `act()`: the result shows at once, the message is numbered, and the server says in `ack` which ones it dealt with. What was not dealt with is sent again after a reconnection;
+- when the time of a phase is over and no news came, the browser asks with `sync`, which also moves the game on if the alarm is late.
+
+Only a close with code 1000 means leaving. Any other is a phone that slept or lost its signal: the seat and the `ready` are kept, and the start of the game waits for them for a minute. Alone, the game stops while the page is hidden.
+
+## Points and draw
+
+`shared/score.ts` has the value of an answer along the round. The phone shows it and the server pays by it. Each answer says when it was given by the player's own clock, and the server accepts up to 1.2 s of difference for a slow connection.
+
+`picker()` in `worker/room.ts` draws songs nobody in the room has heard, then the half heard the longest ago. Songs are known by title and artist, so the same one in two playlists counts once.
+
 ## Modes
 
 A mode in `shared/modes.ts` is a **rule** (how points work, handled in `reveal()` and `pick()` in `worker/room.ts`) plus a **twist** (how the clip sounds and what is asked). A mode that combines existing ones needs only an entry in that file, and optionally a style for its name in `src/lib/ModePicker.svelte`.

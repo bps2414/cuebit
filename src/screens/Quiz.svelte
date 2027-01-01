@@ -1,10 +1,12 @@
 <script lang="ts">
   import { categoryOf, MODES } from '../../shared/modes.ts'
   import type { Snapshot } from '../../shared/types.ts'
-  import { formatNum } from '../lib/format.ts'
+  import { formatNum, formatSeconds } from '../lib/format.ts'
   import type { Game } from '../lib/game.svelte.ts'
   import Icon from '../lib/Icon.svelte'
+  import { along, DRAIN } from '../lib/along.ts'
   import Scene from '../lib/Scene.svelte'
+  import Who from '../lib/Who.svelte'
   import { topicOf } from '../lib/topics.ts'
   import Volume from '../lib/Volume.svelte'
 
@@ -12,21 +14,26 @@
   const r = $derived(snap.quiz!)
   const mode = $derived(snap.settings.mode)
   const me = $derived(snap.players.find((p) => p.n === snap.me)!)
+  const startAt = $derived(r.startAt)
+  const endsAt = $derived(r.endsAt)
   const remaining = $derived(Math.max(0, Math.ceil((r.endsAt - game.now) / 1000)))
   const result = $derived(r.answer?.results[snap.me])
   const answered = $derived(r.mine !== undefined)
-  const canPlay = $derived(!r.answer && !answered && remaining > 0 && game.status === 'open')
+  const canPlay = $derived(!r.answer && !answered && remaining > 0)
   const scene = $derived(r.clues.at(-1)!)
   const HINTS = ['Mais emojis a caminho.', 'Ainda faltam emojis.', 'É só isso. Qual é?']
   const online = $derived(snap.players.filter((p) => p.on))
 
   function choose(choice: number) {
-    if (canPlay && r.options[choice]) game.send({ t: 'solve', i: r.i, choice })
+    if (!canPlay || !r.options[choice]) return
+    navigator.vibrate?.(12)
+    game.act({ t: 'solve', i: r.i, choice, at: game.since(r.startAt) })
   }
   function keys(e: KeyboardEvent) {
     if (game.chatOpen || e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.target instanceof HTMLInputElement) return
     choose(Number(e.key) - 1)
   }
+  const until = $derived(r.answer?.until ?? 0)
   $effect(() => {
     if (r.answer) scrollTo(0, 0)
   })
@@ -42,13 +49,15 @@
 
 <main style:--accent={'hsl(' + topicOf(mode).hue + ' 86% 80%)'}>
   <header>
-    <button class="icon-btn" aria-label="Voltar ao início" onclick={() => go('/')}><Icon name="back" /></button>
+    <button class="icon-btn" aria-label="Sair da partida" onclick={() => (game.exiting = true)}><Icon name="x" /></button>
     <div><small>{categoryOf(mode)} · {r.i + 1} de {snap.total}</small><b>{MODES[mode].name}</b></div>
     <strong class="num">{formatNum(me.score)} pts</strong>
     {#if snap.tvAudio}<small>{snap.tvAudio === 'waiting' ? 'Ative o som na TV' : 'Som na TV'}</small>
     {:else}<Volume on={game.hears(snap)} onswitch={(on) => game.setSound(on)} />{/if}
-    {#if !snap.solo && snap.me === snap.host}
-      <button class="lobby" onclick={() => game.send({ t: 'lobby' })}>Lobby</button>
+    {#if !snap.solo}
+      <button class="icon-btn chat-btn" onclick={() => game.setChatOpen(true)} aria-label="Abrir chat da sala">
+        <Icon name="chat" />{#if game.chatUnread > 0}<span class="num">{game.chatUnread > 9 ? '9+' : game.chatUnread}</span>{/if}
+      </button>
     {/if}
   </header>
 
@@ -56,7 +65,7 @@
     <section class="answer" aria-live="polite">
       <p class={result?.hit ? 'hit' : 'miss'}>
         {result?.hit ? 'Acertou!' : result ? 'Não foi dessa vez' : 'Tempo esgotado'}
-        · +{formatNum(result?.points ?? 0)} pts
+        {#if result?.hit}+{formatNum(result.points)}{result.ms ? ` em ${formatSeconds(result.ms)}` : ''}{/if}
       </p>
       <h1>{r.options[r.answer.correct]}</h1>
       {#if scene.media}
@@ -70,7 +79,8 @@
       {#if r.answer.explanation}<p>{r.answer.explanation}</p>{/if}
       {#if result && !result.hit}<small>Seu palpite foi {r.options[result.choice]}.</small>{/if}
       {#if snap.solo || snap.host === snap.me}
-        <button class="btn main" onclick={() => game.send({ t: 'next', i: r.i })}>
+        <button class="btn main next" disabled={game.busy('next')} onclick={() => game.act({ t: 'next', i: r.i })}>
+          <i {@attach along(game, DRAIN, game.clock(), until)}></i>
           {r.i + 1 === snap.total ? 'Ver resultado' : 'Próxima rodada'} <Icon name="next" />
         </button>
       {/if}
@@ -78,7 +88,7 @@
   {:else}
     <div class="time">
       <strong class={['num', { miss: remaining <= 3 }]}>{remaining}s</strong>
-      <div><i style:width={Math.min(100, remaining * 100000 / (r.endsAt - r.startAt)) + '%'}></i></div>
+      <div><i {@attach along(game, DRAIN, startAt, endsAt)}></i></div>
       <b>{answered ? 'Palpite enviado' : 'Vale ' + formatNum(r.value) + ' pts'}</b>
     </div>
     <section>
@@ -92,26 +102,23 @@
       {/if}
     </section>
 
-    {#if answered}
-      <p class="waiting">Você escolheu <b>{r.options[r.mine!]}</b>. Aguardando a revelação…</p>
-    {:else}
-      <div class="options">
-        {#each r.options as option, i}
-          <button class="option" disabled={!canPlay} onclick={() => choose(i)}>
-            <b>{String.fromCharCode(65 + i)}</b>
-            {option}
-          </button>
-        {/each}
-      </div>
-    {/if}
+    <div class={['options', { answered }]}>
+      {#each r.options as option, i}
+        <button class={['option', { chosen: r.mine === i }]} disabled={!canPlay} aria-pressed={r.mine === i} onclick={() => choose(i)}>
+          <b>{String.fromCharCode(65 + i)}</b>
+          {option}
+        </button>
+      {/each}
+    </div>
   {/if}
 
   {#if !snap.solo}
     <ul>
       {#each [...online].sort((a, b) => b.score - a.score) as p (p.n)}
         <li class={{ hit: p.answered && !r.answer }}>
-          {p.name}{p.n === snap.me ? ' (você)' : ''}
-          {#if r.answer}<b>+{r.answer.results[p.n]?.points ?? 0}</b>{:else if p.answered}<Icon name="check" size={16} />{/if}
+          <Who n={p.n} name={p.name} done={p.answered && !r.answer} off={p.away} />
+          {p.n === snap.me ? 'Você' : p.name}
+          {#if r.answer}<b class="num">+{r.answer.results[p.n]?.points ?? 0}</b>{/if}
         </li>
       {/each}
     </ul>
@@ -137,7 +144,11 @@
   header b { display: block; line-height: 1.16 }
   header strong { font-size: clamp(1rem, 3vw, 1.35rem) }
   small, ul { color: var(--soft) }
-  .lobby { padding: 12px 4px; text-decoration: underline }
+  .chat-btn { position: relative }
+  .chat-btn span { position: absolute; top: 4px; right: 2px; min-width: 18px; padding: 0 5px; border-radius: 99px; background: #fff; color: var(--ink); font-size: .7rem; font-weight: 800; line-height: 18px; text-align: center }
+  .next { position: relative; overflow: hidden }
+  /* How long until it goes on by itself. */
+  .next i { position: absolute; inset: auto 0 0; height: 4px; background: rgb(16 14 20 / .4); transform-origin: left }
   .time {
     position: sticky;
     top: 0;
@@ -149,7 +160,8 @@
     color: var(--accent);
   }
   .time div { flex: 1; height: 5px; border-radius: 8px; background: var(--fill-up) }
-  .time i { display: block; height: 100%; border-radius: inherit; background: currentColor; transition: width 1s linear }
+  .time i { display: block; height: 100%; border-radius: inherit; background: currentColor; transform-origin: left }
+  .time div { overflow: hidden }
   section { display: grid; gap: 12px; justify-items: center; text-align: center }
   h1 { font-size: clamp(1.45rem, 4vw, 2.375rem); line-height: 1.12; text-wrap: balance; letter-spacing: -.025em }
   .clue { font-size: .97rem }
@@ -172,7 +184,9 @@
   .poster img { max-width: 100%; height: 100%; min-height: 0; object-fit: contain; border-radius: 12px; opacity: 0; transition: opacity .3s }
   .poster img:global(.in) { opacity: 1 }
   ul { flex-wrap: wrap; justify-content: center; gap: 8px }
-  button:disabled { opacity: .55 }
+  .option:disabled:not(.chosen) { opacity: .55 }
+  .option.chosen { background: #fff; color: var(--ink) }
+  .option:active:enabled { transform: scale(.98) }
   .options { display: grid; grid-template-columns: 1fr 1fr; gap: 10px }
   .option {
     width: 100%;
@@ -187,18 +201,19 @@
     transition: background .16s;
   }
   .option b { display: grid; place-content: center; width: 30px; height: 30px; flex: none; font-size: .875rem; border-radius: 50%; background: var(--fill) }
-  .option:hover:enabled { background: var(--fill-up) }
+  @media (hover: hover) { .option:hover:enabled { background: var(--fill-up) } }
   .answer { align-content: center; min-height: 48svh; font-size: 1.15rem }
-  .waiting { text-align: center }
   ul { margin-top: 14px; gap: 10px 20px }
-  ul li { gap: 4px }
+  ul li { gap: 9px }
   .hit { color: var(--right) }
   .miss { color: var(--wrong) }
   @media (max-width: 540px) {
     /* Small enough for five in a line. */
     .emojis { font-size: min(11vw, 3.25rem) }
     .options { grid-template-columns: 1fr; gap: 7px }
-    .option { padding: 9px 12px; min-height: 50px }
+    .option { padding: 9px 14px; min-height: 56px }
     .time { font-size: .85rem }
+    /* Within reach of the thumb, whatever the size of the picture. */
+    .next { position: sticky; bottom: max(14px, env(safe-area-inset-bottom)); z-index: 2; width: 100%; min-height: 58px }
   }
 </style>

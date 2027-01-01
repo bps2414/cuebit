@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers'
 import { beginQuiz, deal, endQuiz, nextQuizEvent, quizView, reviewQuiz, sceneKey, solve, type QuizRound } from './quiz/index.ts'
 import { drawScenes } from './quiz/scenes.ts'
+import { speedOf, streakBonus, valueAt } from '../shared/score.ts'
 import { categoryOf, isQuiz, CURSE_IDS, CURSES, LIVES, MODE_IDS, MODES, twistsFor, type Ask, type CurseId, type Mode, type QuizId, type Twist } from '../shared/modes.ts'
 import { shuffle } from '../shared/random.ts'
 import {
@@ -34,7 +35,13 @@ const TV = 'tv'
 export const MAX_LISTS = 24
 /** An empty room waits a day for its people to come back. */
 const IDLE_MS = 24 * 3600_000
-const GRACE_MS = 350
+/** Answers still on their way when the clock runs out. */
+const GRACE_MS = 600
+/** The most a slow connection can claim back on the time of an answer. */
+const LAG_MS = 1200
+/** How long a dropped player holds their seat, their `ready` and the start of the game. */
+const AWAY_MS = 60_000
+const HEARD = 1000
 const LOAD_MS = 8000
 const SURVIVAL_ROUNDS = 60
 /** Deezer links die after about 15 minutes. */
@@ -55,6 +62,12 @@ interface Player {
   outAt: number | null
   hints?: number
   pot?: number
+  /** When the connection dropped without a goodbye. */
+  awayAt?: number | null
+  /** They left through the door. */
+  gone?: boolean
+  /** Another app or tab is in front of the game. */
+  hidden?: boolean
 }
 interface Track extends Song {
   dz: number
@@ -81,6 +94,7 @@ interface Round {
   gains?: Record<number, number>
 }
 interface State {
+  v?: number
   code: string
   solo: boolean
   creator: string
@@ -134,50 +148,52 @@ function partner(track: Track, seconds: Track[]): Track | null {
   return at < 0 ? null : seconds.splice(at, 1)[0]!
 }
 
-type Picker = (from: Track[]) => Track | null
+interface Picker {
+  pick(from: Track[]): Track | null
+  /** Whether there is still something nobody here has heard. */
+  fresh(from: Track[]): boolean
+}
+
+/** Short name for a song, the same whatever playlist or site it came from. */
+function songKey(title: string, artist: string) {
+  let a = 0x811c9dc5
+  let b = 0x1b873593
+  for (const c of `${norm(title)}|${norm(artist)}`) {
+    a = Math.imul(a ^ c.codePointAt(0)!, 16777619)
+    b = Math.imul(b ^ c.codePointAt(0)!, 597399067)
+  }
+  return (a >>> 0).toString(36) + (b >>> 0).toString(36).slice(0, 4)
+}
+/** Rooms saved by an earlier version have songs without a key. */
+const keyOf = (t: Track) => t.key ?? t.vid
 
 /**
- * Draws songs by taking turns between artists, so someone with thirty songs in the playlist shows up as
- * often as someone with one. Within that, songs never heard come first, then the ones heard longest ago.
+ * Draws songs nobody here has heard before anything else. When those are over, any song from the half heard
+ * the longest ago may come, so a second lap through a playlist does not repeat the order of the first.
+ * Artists only break ties inside one game: making them take turns is what brought the same songs back.
  */
 function picker(pool: Track[], heard: string[]): Picker {
-  const at = new Map(heard.map((vid, i) => [vid, i]))
-  const artist = new Map(pool.map((t) => [t, norm(t.artist)]))
-  const lastHeard = new Map<string, number>()
-  for (const t of pool) {
-    const i = at.get(t.vid)
-    if (i !== undefined) lastHeard.set(artist.get(t)!, Math.max(i, lastHeard.get(artist.get(t)!) ?? -1))
-  }
-  const artists = new Set(artist.values()).size
+  const at = new Map(heard.map((id, i) => [id, i]))
+  const last = new Map(pool.map((t) => [t, Math.max(at.get(keyOf(t)) ?? -1, at.get(t.vid) ?? -1)]))
   const thisGame = new Map<string, number>()
   const used = new Set<Track>()
-  let clock = heard.length
-  return (from) => {
-    let best: Track | null = null
-    let bestCost = [Infinity]
-    for (const t of shuffle(from)) {
-      if (used.has(t)) continue
-      const name = artist.get(t)!
-      const last = lastHeard.get(name)
-      const cost = [
-        thisGame.get(name) ?? 0,
-        // Artists rest for a while after they played, in this game or in the previous ones.
-        last !== undefined && clock - last < artists * 0.6 ? 1 : 0,
-        at.has(t.vid) ? 1 : 0,
-        at.get(t.vid) ?? 0,
-      ]
-      const diff = cost.findIndex((c, i) => c !== (bestCost[i] ?? Infinity))
-      if (diff >= 0 && cost[diff]! < (bestCost[diff] ?? Infinity)) {
-        best = t
-        bestCost = cost
+  const unheard = (t: Track) => !used.has(t) && last.get(t)! < 0
+  return {
+    fresh: (from) => from.some(unheard),
+    pick(from) {
+      let choices = from.filter(unheard)
+      if (!choices.length) {
+        const old = from.filter((t) => !used.has(t)).sort((a, b) => last.get(a)! - last.get(b)!)
+        choices = old.slice(0, Math.ceil(old.length / 2))
       }
-    }
-    if (!best) return null
-    const name = artist.get(best)!
-    used.add(best)
-    thisGame.set(name, (thisGame.get(name) ?? 0) + 1)
-    lastHeard.set(name, clock++)
-    return best
+      const times = (t: Track) => thisGame.get(norm(t.artist)) ?? 0
+      const least = Math.min(...choices.map(times))
+      const best = shuffle(choices.filter((t) => times(t) === least))[0]
+      if (!best) return null
+      used.add(best)
+      thisGame.set(norm(best.artist), least + 1)
+      return best
+    },
   }
 }
 
@@ -193,7 +209,7 @@ function evenDraw(groups: Map<string, Track[]>, pick: Picker, want: number): Tra
     const least = Math.min(...count.values())
     const behind = shuffle([...count.keys()].filter((o) => count.get(o) === least))
     // A song in two playlists counts for both, so it only fits while both are behind.
-    const track = pick(groups.get(String(behind[0]))!.filter((t) => t.owners.every((o) => behind.includes(o))))
+    const track = pick.pick(groups.get(String(behind[0]))!.filter((t) => t.owners.every((o) => behind.includes(o))))
     if (!track) break
     drawn.push(track)
     for (const o of track.owners) count.set(o, count.get(o)! + 1)
@@ -228,6 +244,9 @@ export class Room extends DurableObject<Env> {
   private starting = false
   private budgets = new WeakMap<WebSocket, { left: number; at: number }>()
   private chatBudgets = new WeakMap<WebSocket, { left: number; at: number }>()
+  /** Last numbered message of each screen, and the last one it was told about. */
+  private acks = new WeakMap<WebSocket, number>()
+  private shown = new WeakMap<WebSocket, number>()
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
@@ -296,6 +315,9 @@ export class Room extends DurableObject<Env> {
     const pid = url.searchParams.get('pid') ?? ''
     const name = (url.searchParams.get('name') ?? '').trim().slice(0, 16) || 'Alguém'
     const tv = url.searchParams.get('tv') === '1'
+    // Which page is calling, and its how manieth attempt: a phone waking up may open two at once.
+    const tab = (url.searchParams.get('tab') ?? '').slice(0, 40)
+    const nth = Number(url.searchParams.get('nth')) || 0
     if (!tv && !/^[\w-]{16,64}$/.test(pid)) return new Response('pid inválido', { status: 400 })
 
     const [client, server] = Object.values(new WebSocketPair()) as [WebSocket, WebSocket]
@@ -317,15 +339,22 @@ export class Room extends DurableObject<Env> {
       return new Response(null, { status: 101, webSocket: client })
     }
     const oldSockets = this.ctx.getWebSockets(pid)
-    const wasHere = oldSockets.some((o) => o.readyState === WebSocket.OPEN)
-    for (const old of oldSockets) old.close(4001, 'Aberto em outra aba')
+    const links = oldSockets.map((old) => ({ old, link: old.deserializeAttachment() as { tab: string; nth: number } | null }))
+    if (tab && links.some(({ old, link }) => old.readyState === WebSocket.OPEN && link?.tab === tab && link.nth > nth)) {
+      server.accept()
+      server.close(4002, 'Já reconectado')
+      return new Response(null, { status: 101, webSocket: client })
+    }
+    for (const { old, link } of links) old.close(tab && link?.tab === tab ? 4002 : 4001, 'Aberto em outra aba')
     this.ctx.acceptWebSocket(server, [pid])
-    if (player) player.name = name
+    server.serializeAttachment({ tab, nth })
+    const news = !player || !!player.gone
+    if (player) Object.assign(player, { name, gone: false, hidden: false, awayAt: null })
     else {
       // People who left without a playlist free their seat.
       if (s.phase === 'lobby') {
         const on = this.here()
-        s.players = s.players.filter((p) => on.includes(p) || p.pid === s.creator || s.lists.some((l) => l.owner === p.n))
+        s.players = s.players.filter((p) => on.includes(p) || this.awaited(p) || p.pid === s.creator || s.lists.some((l) => l.owner === p.n))
       }
       // The creator's playlists are stored under owner 1 before anyone connects.
       const taken = new Set([1, ...s.players.map((p) => p.n)])
@@ -344,24 +373,38 @@ export class Room extends DurableObject<Env> {
     this.commit()
     if (!s.solo) {
       this.send(server, { t: 'chatHistory', msgs: this.chat })
-      if (!wasHere && this.here().length > 1) this.postSys(player.n, player.name, `${player.name} entrou`)
+      if (news && this.here().length > 1) this.postSys(player.n, player.name, `${player.name} entrou`)
     }
     if (s.solo && s.phase === 'lobby') this.ctx.waitUntil(this.start())
-    else if (s.deadline && Date.now() > s.deadline) this.ctx.waitUntil(this.tick())
+    else if (s.phase === 'lobby') this.ctx.waitUntil(this.maybeStart())
+    else if (s.deadline && Date.now() > s.deadline) this.ctx.waitUntil(this.resume())
     return new Response(null, { status: 101, webSocket: client })
   }
 
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
     const s = this.s
-    if (!s || typeof raw !== 'string' || raw.length > 14_000) return
+    if (!s || typeof raw !== 'string' || raw.length > 32_000) return
     if (!this.allow(ws)) return ws.close(4003, 'Mensagens demais. Entre de novo.')
-    let m: ClientMsg
+    let m: ClientMsg & { q?: number }
     try {
       m = JSON.parse(raw)
     } catch {
       return
     }
     if (m?.t === 'ping') return this.send(ws, { t: 'pong', c: m.c, s: Date.now() })
+    if (m?.t === 'sync') {
+      // A screen whose clock ran out before the alarm came: either one moves the game on.
+      if (s.deadline && Date.now() > s.deadline && !this.paused()) await this.resume()
+      return this.show(ws)
+    }
+    if (typeof m?.q === 'number') this.acks.set(ws, m.q)
+    await this.handle(ws, m)
+    // Refused or without effect: the screen that guessed the outcome still needs to know how things are.
+    if (typeof m?.q === 'number' && (this.shown.get(ws) ?? 0) < m.q) this.show(ws)
+  }
+
+  private async handle(ws: WebSocket, m: ClientMsg) {
+    const s = this.s!
     const pid = this.ctx.getTags(ws)[0]
     if (pid === TV) {
       if (s.settings.sound !== 'tv') return
@@ -386,26 +429,35 @@ export class Room extends DurableObject<Env> {
         return this.maybeGo()
       case 'solve': {
         const r = s.quizzes?.[s.cur]
-        const now = Date.now()
-        if (!r || s.phase !== 'play' || s.cur !== m.i || r.results[me.n] || now < r.startAt || now >= r.endsAt) return
-        if (!solve(r, me.n, m.choice, now)) return
+        if (!r || s.phase !== 'play' || s.cur !== m.i || r.results[me.n]) return
+        const at = r.startAt + took(r, m.at)
+        if (at < r.startAt || at >= r.endsAt) return
+        if (!solve(r, me.n, m.choice, at)) return
         this.commit()
         return this.maybeReveal()
       }
       case 'answer':
-        return this.answer(me, m.i, m.pick, m.bet)
+        return this.answer(me, m.i, m.pick, m.bet, m.at)
       case 'curse':
         if (s.phase !== 'reveal' || m.i !== s.cur || s.saboteur !== me.n || s.curse === m.id || !CURSE_IDS.includes(m.id)) return
         s.curse = m.id
         return this.commit()
       case 'guess':
-        return this.guess(ws, me, m.i, String(m.text ?? '').slice(0, 120))
+        return this.guess(ws, me, m.i, String(m.text ?? '').slice(0, 120), m.at)
+      case 'away': {
+        if (!!me.hidden === !!m.on) return
+        me.hidden = !!m.on
+        this.commit()
+        if (!m.on && s.deadline && Date.now() > s.deadline) return this.resume()
+        return
+      }
       case 'heard': {
         if (!Array.isArray(m.vids)) return
         const known = new Set(s.avoid)
-        const extra = m.vids.filter((v) => typeof v === 'string' && v.length <= 22 && !known.has(v)).slice(-400)
+        const extra = m.vids.filter((v) => typeof v === 'string' && v.length <= 22 && !known.has(v)).slice(-HEARD)
         if (!extra.length) return
-        s.avoid = [...extra, ...s.avoid].slice(-400 * MAX_PLAYERS)
+        // Woven together, so that nobody's memory counts as older than everyone else's.
+        s.avoid = weave(s.avoid, extra).slice(-HEARD * MAX_PLAYERS)
         return this.save()
       }
       case 'bank':
@@ -470,14 +522,15 @@ export class Room extends DurableObject<Env> {
     }
   }
 
-  async webSocketClose(ws: WebSocket) {
-    await this.left(ws)
+  async webSocketClose(ws: WebSocket, code: number) {
+    // The page says 1000 when someone really leaves. Anything else is a phone that went to sleep or lost its signal.
+    await this.left(ws, code === 1000)
   }
   async webSocketError(ws: WebSocket) {
     await this.left(ws)
   }
 
-  private async left(ws: WebSocket) {
+  private async left(ws: WebSocket, goodbye = false) {
     const s = this.s
     if (!s) return
     const pid = this.ctx.getTags(ws)[0]!
@@ -487,12 +540,17 @@ export class Room extends DurableObject<Env> {
     }
     if (this.ctx.getWebSockets(pid).some((o) => o !== ws && o.readyState === WebSocket.OPEN)) return
     const p = s.players.find((p) => p.pid === pid)
-    if (s.phase === 'lobby' && !s.solo) {
-      if (p) p.ready = false
+    if (p) {
+      p.hidden = false
+      p.gone = goodbye
+      p.awayAt = goodbye ? null : Date.now()
+      if (goodbye) p.ready = false
+      s.v = (s.v ?? 0) + 1
       this.save()
+      if (s.phase === 'lobby' && !goodbye) await this.ctx.storage.setAlarm(Date.now() + AWAY_MS + 500)
     }
     this.broadcast(ws)
-    if (!s.solo && p && this.here(ws).length > 0) this.postSys(p.n, p.name, `${p.name} saiu`, ws)
+    if (goodbye && !s.solo && p && this.here(ws).length > 0) this.postSys(p.n, p.name, `${p.name} saiu`, ws)
     // Do not keep the others waiting for someone who left.
     if (s.phase === 'lobby') await this.maybeStart(ws)
     else if (s.phase === 'load') await this.maybeGo(ws)
@@ -502,7 +560,7 @@ export class Room extends DurableObject<Env> {
   async alarm() {
     const s = this.s
     if (!s) return
-    if (!this.ctx.getWebSockets().some((ws) => this.ctx.getTags(ws)[0] !== TV)) {
+    if (!this.here().length) {
       if (Date.now() - s.seen >= IDLE_MS - 5000) {
         for (const ws of this.ctx.getWebSockets(TV)) ws.close(4003, 'A sala fechou por inatividade.')
         this.s = undefined
@@ -511,8 +569,32 @@ export class Room extends DurableObject<Env> {
       } else await this.ctx.storage.setAlarm(s.seen + IDLE_MS)
       return
     }
-    if (s.deadline) await this.tick()
-    else await this.ctx.storage.setAlarm(Date.now() + IDLE_MS)
+    if (s.deadline) return this.tick()
+    await this.ctx.storage.setAlarm(Date.now() + IDLE_MS)
+    if (s.phase !== 'lobby') return
+    // Whoever dropped and did not come back stops holding up the others.
+    const on = this.here()
+    for (const p of s.players) if (!on.includes(p) && !this.awaited(p)) p.ready = false
+    this.commit()
+    await this.maybeStart()
+  }
+
+  private awaited(p: Player) {
+    return !p.gone && !!p.awayAt && Date.now() - p.awayAt < AWAY_MS
+  }
+
+  /** Alone, the game waits while the player is in another app. */
+  private paused() {
+    const s = this.s!
+    return s.solo && !!s.players[0]?.hidden
+  }
+
+  /** Someone is back after the clock ran out with nobody watching: a round without answers starts over. */
+  private async resume() {
+    const s = this.s!
+    const answers = s.quizzes ? s.quizzes[s.cur]?.results : s.rounds[s.cur]?.picks
+    if (s.phase === 'play' && Date.now() > s.deadline + 3000 && !Object.keys(answers ?? {}).length) return this.enter(s.cur)
+    return this.tick()
   }
 
   // ---------- lobby
@@ -546,7 +628,7 @@ export class Room extends DurableObject<Env> {
     this.chat = [...this.chat, full].slice(-MAX_CHAT)
     this.s!.seen = full.at
     this.ctx.storage.kv.put('c', this.chat)
-    for (const ws of this.ctx.getWebSockets()) if (ws !== gone && this.ctx.getTags(ws)[0] !== TV) this.send(ws, { t: 'chat', msg: full })
+    for (const ws of this.ctx.getWebSockets()) if (ws !== gone) this.send(ws, { t: 'chat', msg: full })
     return full
   }
 
@@ -606,6 +688,7 @@ export class Room extends DurableObject<Env> {
     }
     const here = this.here(gone)
     if (here.length < 2 || !here.every((p) => p.ready)) return
+    if (this.s!.players.some((p) => !here.includes(p) && this.awaited(p))) return
     const error = await this.start()
     if (!error) return
     this.unready()
@@ -634,8 +717,8 @@ export class Room extends DurableObject<Env> {
     const drawn = await drawScenes(this.env.SCENES, mode, s.code, s.settings.rounds, s.avoid)
     if (drawn.length < s.settings.rounds) return []
     const ids = drawn.map((d) => d.id)
-    s.avoid = [...s.avoid.filter((id) => !ids.includes(id)), ...ids].slice(-400 * MAX_PLAYERS)
-    return drawn.map(({ question, files }) => deal(question, files))
+    s.avoid = [...s.avoid.filter((id) => !ids.includes(id)), ...ids].slice(-HEARD * MAX_PLAYERS)
+    return drawn.map(({ id, question, files }) => deal(id, question, files))
   }
 
   /** Draws the whole game up front: tracks, twists and options. */
@@ -668,9 +751,9 @@ export class Room extends DurableObject<Env> {
       const group = s.solo ? l.id : String(l.owner)
       if (!groups.has(group)) groups.set(group, [])
       for (const t of pools.get(l.id) ?? []) {
-        const key = `${norm(t.title)}|${norm(t.artist)}`
+        const key = songKey(t.title, t.artist)
         let track = all.get(key)
-        if (!track) all.set(key, (track = { ...t, owners: [] }))
+        if (!track) all.set(key, (track = { ...t, key, owners: [] }))
         if (!track.owners.includes(l.owner)) track.owners.push(l.owner)
         if (!groups.get(group)!.includes(track)) groups.get(group)!.push(track)
       }
@@ -695,7 +778,10 @@ export class Room extends DurableObject<Env> {
     const enough = (pairs ? want * 2 : want) + 8
     const pick = picker(pool, s.avoid)
     for (let dry = 0, turn = 0; mode.rule !== 'duel' && drawn.length < enough && dry < turns.length; turn++) {
-      const track = pick(turns[turn % turns.length]!)
+      const group = turns[turn % turns.length]!
+      // A short playlist already heard in full plays less often while another still has something new.
+      if (Math.floor(turn / turns.length) % 3 && !pick.fresh(group) && turns.some(pick.fresh)) continue
+      const track = pick.pick(group)
       if (track) drawn.push(track)
       dry = track ? 0 : dry + 1
     }
@@ -919,8 +1005,8 @@ export class Room extends DurableObject<Env> {
     const round = s.rounds[s.cur]!
     s.phase = 'play'
     // Only what is really played counts as heard.
-    const vids = [round.track.vid, ...(round.second ? [round.second.vid] : [])]
-    s.avoid = [...s.avoid.filter((v) => !vids.includes(v)), ...vids].slice(-400 * MAX_PLAYERS)
+    const keys = [round.track, ...(round.second ? [round.second] : [])].map(keyOf)
+    s.avoid = [...s.avoid.filter((v) => !keys.includes(v)), ...keys].slice(-HEARD * MAX_PLAYERS)
     round.startAt = Date.now() + (s.cur === 0 ? 3400 : 900)
     round.endsAt = round.startAt + (round.twist.ask === 'type' ? s.settings.seconds + 5 : s.settings.seconds) * 1000
     // Start anywhere that still leaves enough of the 30 second clip, so a song does not always sound the same.
@@ -944,35 +1030,42 @@ export class Room extends DurableObject<Env> {
     return now < round.startAt - 100 || now > round.endsAt + GRACE_MS ? null : round
   }
 
-  private pick(me: Player, round: Round, choice: number, bet = 1) {
+  private pick(me: Player, round: Round, choice: number, bet = 1, at?: number) {
     const s = this.s!
     const span = round.endsAt - round.startAt
-    const ms = Math.min(span, Math.max(0, Date.now() - round.startAt))
-    let pts = 0
+    const ms = Math.min(span, Math.max(0, took(round, at)))
+    const hint = round.hints?.[me.n] ? 0.5 : 1
+    let value = 0
+    let bonus = 0
+    let times = 1
     if (choice === round.correct) {
-      const { calm, rule }: Mode = MODES[s.settings.mode]
-      const speed = calm || rule === 'first' ? 'off' : s.settings.speed
-      const prize = { off: 0, light: 200, full: 500 }[speed]
-      const streak = { off: 0, light: 20, full: 50 }[speed]
-      pts = rule === 'steal' ? 500 : 1000 - prize + Math.round((prize * (1 - ms / span)) / 10) * 10 + Math.min(me.streak, 5) * streak
-      if (rule === 'duel' && s.lists.some((l) => l.owner === me.n) && !round.track.owners.includes(me.n)) pts *= 2
-      if (round.hints?.[me.n]) pts = Math.round(pts / 20) * 10
+      const mode: Mode = MODES[s.settings.mode]
+      const speed = speedOf(mode, s.settings.speed)
+      value = mode.rule === 'steal' ? 500 : valueAt(ms, span, speed, round.twist.ask)
+      bonus = streakBonus(me.streak, speed)
+      times = hint
+      if (mode.rule === 'duel' && s.lists.some((l) => l.owner === me.n) && !round.track.owners.includes(me.n)) times *= 2
+      if (mode.rule === 'bet') times *= bet
     }
     // One of the two songs is worth something too.
-    if (round.twist.ask === 'pair' && !pts && pairOf(choice).some((c) => rightOnes(round).includes(c))) pts = round.hints?.[me.n] ? 200 : 400
-    if (MODES[s.settings.mode].rule === 'bet') pts = choice === round.correct ? pts * bet : bet > 1 ? -300 * bet : 0
-    round.picks[me.n] = { i: choice, ms, pts }
+    else if (round.twist.ask === 'pair' && pairOf(choice).some((c) => rightOnes(round).includes(c))) {
+      value = 400
+      times = hint
+    }
+    let pts = Math.round(((value + bonus) * times) / 10) * 10
+    if (MODES[s.settings.mode].rule === 'bet' && choice !== round.correct && bet > 1) pts = -300 * bet
+    round.picks[me.n] = { i: choice, ms, pts, value, bonus, times }
     this.commit()
     return this.maybeReveal()
   }
 
-  private async answer(me: Player, i: number, choice: number, bet?: number) {
+  private async answer(me: Player, i: number, choice: number, bet?: number, at?: number) {
     const round = this.open(me, i)
     if (!round || round.twist.ask === 'type' || !Number.isInteger(choice)) return
     const chosen = round.twist.ask === 'pair' ? pairOf(choice) : [choice]
     if (chosen.some((c) => c < 0 || c >= round.options.length || round.hints?.[me.n]?.includes(c))) return
     if (chosen.length === 2 && chosen[0]! >= chosen[1]!) return
-    await this.pick(me, round, choice, bet === 2 || bet === 3 ? bet : 1)
+    await this.pick(me, round, choice, bet === 2 || bet === 3 ? bet : 1, at)
   }
 
   private hint(me: Player, i: number) {
@@ -986,11 +1079,11 @@ export class Room extends DurableObject<Env> {
     this.commit()
   }
 
-  private async guess(ws: WebSocket, me: Player, i: number, text: string) {
+  private async guess(ws: WebSocket, me: Player, i: number, text: string, at?: number) {
     const round = this.open(me, i)
     if (!round || round.twist.ask !== 'type') return
     if (!text.trim()) return
-    if (guessMatches(text, round.track.title)) await this.pick(me, round, round.correct)
+    if (guessMatches(text, round.track.title)) await this.pick(me, round, round.correct, 1, at)
     else this.send(ws, { t: 'wrong', i })
   }
 
@@ -1111,6 +1204,7 @@ export class Room extends DurableObject<Env> {
 
   private async tick() {
     const s = this.s!
+    if (this.paused()) return void (await this.ctx.storage.setAlarm(Date.now() + IDLE_MS))
     if (Date.now() < s.deadline - 50) return void (await this.ctx.storage.setAlarm(s.deadline))
     const quiz = s.quizzes?.[s.cur]
     if (quiz && (s.phase === 'load' || s.phase === 'play')) {
@@ -1121,6 +1215,7 @@ export class Room extends DurableObject<Env> {
       const now = Date.now()
       if (now >= quiz.endsAt) return this.reveal()
       s.deadline = nextQuizEvent(quiz, now)
+      if (s.deadline >= quiz.endsAt) s.deadline += GRACE_MS
       await this.ctx.storage.setAlarm(s.deadline)
       return this.commit()
     }
@@ -1159,7 +1254,10 @@ export class Room extends DurableObject<Env> {
 
   private host(gone?: WebSocket) {
     const here = this.here(gone)
-    return (here.find((p) => p.pid === this.s!.creator) ?? here[0])?.n ?? 0
+    const creator = this.s!.players.find((p) => p.pid === this.s!.creator)
+    // A quick look at another app does not hand the room, nor its sound, to someone else.
+    if (creator && (here.includes(creator) || (here.length && this.awaited(creator)))) return creator.n
+    return here[0]?.n ?? 0
   }
 
   private save() {
@@ -1167,6 +1265,7 @@ export class Room extends DurableObject<Env> {
     this.ctx.storage.kv.put('s', this.s!)
   }
   private commit() {
+    this.s!.v = (this.s!.v ?? 0) + 1
     this.save()
     this.broadcast()
   }
@@ -1180,6 +1279,17 @@ export class Room extends DurableObject<Env> {
   private tell(msg: string, gone?: WebSocket) {
     for (const ws of this.ctx.getWebSockets()) if (ws !== gone) this.send(ws, { t: 'error', msg })
   }
+  /** The state as it is now, for one screen. */
+  private show(ws: WebSocket) {
+    const pid = this.ctx.getTags(ws)[0]
+    const me = pid === TV ? null : this.s!.players.find((p) => p.pid === pid)
+    if (me === undefined) return
+    this.sendState(ws, this.snapshot(me, new Set(this.here().map((p) => p.n)), this.host(), this.speaker(), ws))
+  }
+  private sendState(ws: WebSocket, s: Snapshot) {
+    this.send(ws, { t: 'state', s })
+    this.shown.set(ws, s.ack ?? 0)
+  }
   private broadcast(gone?: WebSocket) {
     const on = new Set(this.here(gone).map((p) => p.n))
     const host = this.host(gone)
@@ -1188,7 +1298,7 @@ export class Room extends DurableObject<Env> {
       if (ws === gone) continue
       const pid = this.ctx.getTags(ws)[0]
       const me = pid === TV ? null : this.s!.players.find((p) => p.pid === pid)
-      if (me !== undefined) this.send(ws, { t: 'state', s: this.snapshot(me, on, host, speaker, ws) })
+      if (me !== undefined) this.sendState(ws, this.snapshot(me, on, host, speaker, ws))
     }
   }
 
@@ -1201,7 +1311,12 @@ export class Room extends DurableObject<Env> {
     const r = inRound ? s.rounds[s.cur] : undefined
     const quiz = s.phase === 'play' || s.phase === 'reveal' ? s.quizzes?.[s.cur] : undefined
     const next = s.phase === 'reveal' ? s.rounds[s.cur + 1] : undefined
+    const now = Date.now()
     return {
+      v: s.v ?? 0,
+      now,
+      until: s.deadline,
+      ack: ws && this.acks.get(ws),
       code: s.code,
       solo: s.solo,
       phase: s.phase,
@@ -1214,6 +1329,7 @@ export class Room extends DurableObject<Env> {
         n: p.n,
         name: p.name,
         on: on.has(p.n),
+        away: on.has(p.n) ? !!p.hidden : this.awaited(p),
         score: p.score,
         streak: p.streak,
         hits: p.hits,
@@ -1264,4 +1380,16 @@ export class Room extends DurableObject<Env> {
 /** "The Weeknd: B_______ L_____" */
 const clue = (t: Track) => `${t.artist}: ${t.title.replace(/\p{L}+/gu, (w) => [...w][0] + '_'.repeat([...w].length - 1))}`
 
-const song = ({ title, artist, cover, vid, owners }: Track): Song => ({ title, artist, cover, vid, owners })
+const song = (t: Track): Song => ({ title: t.title, artist: t.artist, cover: t.cover, vid: t.vid, key: keyOf(t), owners: t.owners })
+
+/** How long an answer took. The player's own clock is trusted as far as a slow connection could explain. */
+function took(round: { startAt: number }, at?: number) {
+  const real = Date.now() - round.startAt
+  return typeof at === 'number' && Number.isFinite(at) ? Math.min(real, Math.max(at, real - LAG_MS)) : real
+}
+
+/** Mixes two lists keeping the order of each, so both end at the same time. */
+function weave(a: string[], b: string[]) {
+  const at = (list: string[]) => list.map((id, i) => ({ id, at: (i + 1) / list.length }))
+  return [...at(a), ...at(b)].sort((x, y) => x.at - y.at).map(({ id }) => id)
+}

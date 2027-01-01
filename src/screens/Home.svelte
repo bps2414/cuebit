@@ -20,7 +20,9 @@
   import Icon from '../lib/Icon.svelte'
   import ListTile from '../lib/ListTile.svelte'
   import ModePicker from '../lib/ModePicker.svelte'
+  import { settingsLine } from '../lib/settings.ts'
   import SettingsPicker from '../lib/SettingsPicker.svelte'
+  import Sheet from '../lib/Sheet.svelte'
   import { topicOf } from '../lib/topics.ts'
   import * as store from '../lib/store.ts'
 
@@ -35,6 +37,7 @@
   let busy = $state<'' | 'solo' | 'room' | 'code'>('')
   let error = $state('')
   let naming = $state(false)
+  let adjusting = $state(false)
   let code = $state('')
   let details = $state.raw<Record<string, ListDetail>>({})
   let nameField = $state<HTMLInputElement>()
@@ -181,7 +184,7 @@
     busy = solo ? 'solo' : 'room'
     store.saveName(name.trim())
     try {
-      const { code } = await createRoom({ solo, pid: store.playerId, lists: quiz ? [] : picked.map((l) => l.id), settings, avoid: quiz ? [] : store.loadHeard() })
+      const { code } = await createRoom({ solo, pid: store.playerId, lists: quiz ? [] : picked.map((l) => l.id), settings, avoid: store.loadHeard() })
       go(`/s/${code}`, true)
     } catch (e) {
       error = (e as Error).message
@@ -306,7 +309,8 @@
       autocomplete="off"
       autocapitalize="characters"
       spellcheck="false"
-      placeholder="ABCD"
+      placeholder={desktop.current ? 'ABCD' : 'Código da sala'}
+      enterkeyhint="go"
       aria-label="Código da sala"
     />
     <button class="btn" disabled={code.trim().length !== 4 || !!busy}>{busy === 'code' ? 'Abrindo…' : 'Entrar'}</button>
@@ -376,16 +380,17 @@
         <h1>Cuebit</h1>
         <p>Escolha o tema e adivinhe pelas pistas. Sozinho ou com a galera.</p>
       </div>
+      {@render joinForm()}
     </header>
     <main>
       {@render comeBackTo()}
       <ModePicker value={settings.mode} onpick={(mode) => set({ mode })} />
       {#if !quiz}{@render playlists()}{/if}
-      <SettingsPicker value={settings} onset={set} />
-      <section>
-        <h2>Te passaram um código?</h2>
-        {@render joinForm()}
-      </section>
+      <button class="row-btn" onclick={() => (adjusting = true)} aria-haspopup="dialog">
+        <span><b>Ajustes</b><small>{settingsLine(settings, false)}</small></span>
+        <Icon name="next" size={20} />
+      </button>
+      <Sheet bind:open={adjusting} title="Ajustes"><SettingsPicker value={settings} onset={set} /></Sheet>
     </main>
     {@render dock()}
   </div>
@@ -397,8 +402,8 @@
     display: flex;
     flex-direction: column;
     justify-content: flex-end;
-    min-height: clamp(180px, 33svh, 330px);
-    padding: 0 var(--pad) 28px;
+    min-height: clamp(150px, 26svh, 260px);
+    padding: max(28px, env(safe-area-inset-top)) var(--pad) 8px;
   }
   .poster {
     width: 100%;
@@ -463,7 +468,7 @@
   }
   h1 {
     margin-left: -0.05em;
-    font-size: clamp(3.25rem, 17vw, 5rem);
+    font-size: clamp(2.75rem, 14vw, 4.5rem);
     font-weight: 880;
     font-stretch: 108%;
     line-height: 0.95;
@@ -471,8 +476,8 @@
   }
   .intro p {
     max-width: 36ch;
-    margin-top: 14px;
-    font-size: 1.125rem;
+    margin-top: 10px;
+    font-size: 1.0625rem;
     text-wrap: pretty;
   }
   main {
@@ -540,8 +545,34 @@
   details li span {
     color: var(--soft);
   }
-  .code {
+  .desk .code {
     max-width: 260px;
+  }
+  .home .code {
+    margin-top: 20px;
+  }
+  .code input::placeholder {
+    letter-spacing: 0;
+    text-transform: none;
+    font-weight: 500;
+  }
+  /* Phones: two lines that slide sideways, so the whole shelf costs one glance and not five screens. */
+  .home .shelf {
+    grid-template-columns: none;
+    grid-template-rows: auto auto;
+    grid-auto-flow: column;
+    grid-auto-columns: min(31vw, 150px);
+    gap: 16px 12px;
+    margin: 18px calc(var(--pad) * -1) 0;
+    padding: 5px var(--pad);
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-padding-inline: var(--pad);
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+  }
+  .home .shelf > :global(li) {
+    scroll-snap-align: start;
   }
   .code input {
     font-weight: 750;

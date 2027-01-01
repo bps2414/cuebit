@@ -107,8 +107,10 @@
 </section>
 
 <style>
-  section {
-    margin-top: -20px;
+  @media (min-width: 1024px) {
+    section {
+      margin-top: -20px;
+    }
   }
   .row {
     display: flex;
@@ -116,8 +118,16 @@
     align-items: flex-end;
     gap: 20px 32px;
   }
+  @media (max-width: 1023px) {
+    .row {
+      gap: 22px;
+    }
+    summary {
+      min-height: 48px;
+    }
+  }
   p {
-    max-width: 30ch;
+    max-width: 46ch;
     padding-bottom: 6px;
     color: var(--soft);
   }

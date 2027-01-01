@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte'
   import { renderSVG } from 'uqr'
-  import { coverUrl, listLink, songCount, type ListSummary, type Snapshot } from '../../shared/types.ts'
+  import { coverUrl, listLink, songCount, type ListSummary, type Settings, type Snapshot } from '../../shared/types.ts'
   import { isQuiz, MODES } from '../../shared/modes.ts'
   import AddList from '../lib/AddList.svelte'
   import { getFeatured, listName } from '../lib/api.ts'
@@ -12,7 +12,10 @@
   import Icon from '../lib/Icon.svelte'
   import ListTile from '../lib/ListTile.svelte'
   import ModePicker from '../lib/ModePicker.svelte'
+  import { settingsLine } from '../lib/settings.ts'
   import SettingsPicker from '../lib/SettingsPicker.svelte'
+  import Sheet from '../lib/Sheet.svelte'
+  import Who from '../lib/Who.svelte'
   import { loadLists, saveLists } from '../lib/store.ts'
   import Volume from '../lib/Volume.svelte'
 
@@ -22,6 +25,7 @@
   let featured = $state.raw<ListSummary[]>([])
   let shelfState = $state<'loading' | 'ok' | 'failed'>('loading')
   let copied = $state('')
+  let sheet = $state<'' | 'qr' | 'tv' | 'settings'>('')
   async function loadShelf() {
     shelfState = 'loading'
     try {
@@ -45,6 +49,8 @@
   const here = $derived(snap.players.filter((p) => p.on))
   const me = $derived(snap.players.find((p) => p.n === snap.me)!)
   const waiting = $derived(here.filter((p) => !p.ready && p.n !== snap.me).map((p) => p.name))
+  /** Dropped a moment ago: the game holds on for them. */
+  const returning = $derived(snap.players.filter((p) => !p.on && p.away).map((p) => p.name))
   const owns = (id: string) => snap.lists.some((l) => l.id === id && l.owner === snap.me)
   const shelf = $derived([...mine, ...featured.filter((f) => !mine.some((m) => m.id === f.id))])
   const people = $derived([me, ...snap.players.filter((p) => p.n !== snap.me && (p.on || snap.lists.some((l) => l.owner === p.n)))])
@@ -63,13 +69,21 @@
             : '',
   )
 
+  const change = (settings: Partial<Settings>) => game.act({ t: 'settings', settings })
+  const put = (l: ListSummary) =>
+    game.act({ t: 'addList', id: l.id }, (s) =>
+      s.lists.some((o) => o.id === l.id && o.owner === s.me)
+        ? s
+        : { ...s, lists: [...s.lists, { id: l.id, title: l.title, total: l.total, covers: l.covers, owner: s.me }], players: s.players.map((p) => ({ ...p, ready: false })) },
+    )
   function toggle(l: ListSummary) {
-    game.send(owns(l.id) ? { t: 'removeList', id: l.id, owner: snap.me } : { t: 'addList', id: l.id })
+    if (owns(l.id)) game.act({ t: 'removeList', id: l.id, owner: snap.me })
+    else put(l)
   }
   function add(l: ListSummary) {
     mine = [l, ...mine.filter((m) => m.id !== l.id)]
     saveLists(mine)
-    if (!owns(l.id)) game.send({ t: 'addList', id: l.id })
+    if (!owns(l.id)) put(l)
   }
   async function share(url: string) {
     try {
@@ -109,6 +123,14 @@
       {#if onreview}<button class="btn" onclick={onreview}>Ver último resultado</button>{/if}
       <details>
         <summary><Icon name="tv" size={20} />Modo TV</summary>
+        {@render tvHelp()}
+      </details>
+    </div>
+    <div class="qr" role="img" aria-label="QR code do link da sala">{@html qr}</div>
+  </div>
+{/snippet}
+{#snippet tvHelp()}
+  <div class="tv-help">
         <p>Na TV, abra {location.host}, digite <b>{snap.code}</b> e escolha <b>Sou a TV</b>. Ou envie o link direto.</p>
         {#if snap.settings.mode === 'sabotagem'}
           <p>Na Sabotagem cada um ouve um trecho diferente no próprio aparelho.</p>
@@ -117,9 +139,6 @@
         {/if}
         <button class="btn" onclick={() => share(tvLink)}>{copied === tvLink ? 'Link copiado' : 'Enviar link da TV'}</button>
         <a href={tvLink} target="_blank" rel="noopener">Abrir em outra aba</a>
-      </details>
-    </div>
-    <div class="qr" role="img" aria-label="QR code do link da sala">{@html qr}</div>
   </div>
 {/snippet}
 {#snippet everyone()}
@@ -130,9 +149,10 @@
         {const lists = $derived(snap.lists.filter((l) => l.owner === p.n))}
         <li class={{ off: !p.on }}>
           <div class="who">
+            <Who n={p.n} name={p.name} off={!p.on} />
             <strong>{p.name}{p.n === snap.me ? ' (você)' : ''}</strong>
             <span class={{ ready: p.ready }}>
-              {#if !p.on}saiu{:else if p.ready}<Icon name="check" size={18} /> pronto{:else}escolhendo{/if}
+              {#if p.away}volta já{:else if !p.on}saiu{:else if p.ready}<Icon name="check" size={18} /> pronto{:else}escolhendo{/if}
             </span>
           </div>
           {#if !quiz}
@@ -145,7 +165,7 @@
                 {listName(l)}<small class="num">{songCount(l.total)}</small>
               </a>
               {#if p.n === snap.me || !p.on}
-                <button class="icon-btn" onclick={() => game.send({ t: 'removeList', id: l.id, owner: p.n })} aria-label="Tirar {listName(l)}"><Icon name="x" size={20} /></button>
+                <button class="icon-btn" onclick={() => game.act({ t: 'removeList', id: l.id, owner: p.n })} aria-label="Tirar {listName(l)}"><Icon name="x" size={20} /></button>
               {/if}
             </div>
           {:else}
@@ -175,12 +195,13 @@
   <div class="dock">
     <p aria-live="polite">
       {#if block}{block}
-      {:else if me.ready}{waiting.length ? `Falta ${names(waiting)} ${waiting.length > 1 ? 'concordarem' : 'concordar'}.` : 'Começando…'}
-      {:else if waiting.length < here.length - 1}{names(here.filter((p) => p.ready).map((p) => p.name))} já {here.filter((p) => p.ready).length > 1 ? 'concordaram' : 'concordou'}. E você?
-      {:else}Começa quando todo mundo concordar.{/if}
+      {:else if me.ready && !waiting.length && returning.length}Esperando {names(returning)} voltar.
+      {:else if me.ready}{waiting.length ? `${waiting.length > 1 ? 'Faltam' : 'Falta'} ${names(waiting)}.` : 'Começando…'}
+      {:else if waiting.length < here.length - 1}{names(here.filter((p) => p.ready).map((p) => p.name))} já {here.filter((p) => p.ready).length > 1 ? 'estão prontos' : 'está pronto'}. E você?
+      {:else}Começa quando todo mundo estiver pronto.{/if}
     </p>
-    <button class={['btn', { main: !me.ready }]} disabled={!!block && !me.ready} onclick={() => game.send({ t: 'agree', on: !me.ready })}>
-      {#if me.ready}Mudei de ideia{:else}<Icon name="check" size={20} />Concordo, vamos{/if}
+    <button class={['btn', { main: !me.ready }]} disabled={!!block && !me.ready} onclick={() => game.act({ t: 'agree', on: !me.ready })}>
+      {#if me.ready}Mudei de ideia{:else}<Icon name="check" size={20} />Estou pronto{/if}
     </button>
   </div>
 {/snippet}
@@ -193,9 +214,9 @@
         <p>Combinem a categoria e o modo. Tudo que alguém muda aparece pra todos.</p>
         {@render volume()}
       </div>
-      <ModePicker room value={snap.settings.mode} onpick={(mode) => game.send({ t: 'settings', settings: { mode } })} />
+      <ModePicker room value={snap.settings.mode} onpick={(mode) => change({ mode })} />
       {#if !quiz}{@render playlists()}{/if}
-      <SettingsPicker value={snap.settings} room onset={(settings) => game.send({ t: 'settings', settings })} />
+      <SettingsPicker value={snap.settings} room onset={change} />
     </main>
     <aside aria-label="Sala">
       <div class="tabs" role="tablist" aria-label="Painel da sala">
@@ -232,14 +253,34 @@
           {#if game.chatUnread > 0}<span class="badge num">{game.chatUnread > 9 ? '9+' : game.chatUnread}</span>{/if}
         </button>
       </div>
-      {@render invite()}
+      <h1 aria-label="Código da sala: {snap.code.split('').join(' ')}">{snap.code}</h1>
+      <div class="calls">
+        <button class="btn main" onclick={() => share(link)}><Icon name="share" size={20} />{copied === link ? 'Link copiado' : 'Convidar'}</button>
+        <button class="btn" onclick={() => (sheet = 'qr')}>QR code</button>
+        <button class="btn" onclick={() => (sheet = 'tv')}><Icon name="tv" size={20} />TV</button>
+      </div>
+      {#if onreview}<button class="btn last" onclick={onreview}>Ver último resultado</button>{/if}
     </header>
     <main>
       {@render everyone()}
-      <ModePicker room value={snap.settings.mode} onpick={(mode) => game.send({ t: 'settings', settings: { mode } })} />
+      <section>
+        <h2>O que jogar</h2>
+        <ModePicker room value={snap.settings.mode} onpick={(mode) => change({ mode })} />
+        <button class="row-btn rules" onclick={() => (sheet = 'settings')} aria-haspopup="dialog">
+          <span><b>Ajustes</b><small>{settingsLine(snap.settings, true)}</small></span>
+          <Icon name="next" size={20} />
+        </button>
+      </section>
       {#if !quiz}{@render playlists()}{/if}
-      <SettingsPicker value={snap.settings} room onset={(settings) => game.send({ t: 'settings', settings })} />
     </main>
+    <Sheet bind:open={() => sheet === 'qr', () => (sheet = '')} title="Entrar na sala {snap.code}">
+      <div class="qr big" role="img" aria-label="QR code do link da sala">{@html qr}</div>
+      <p class="under">Aponte a câmera do outro celular pra cá.</p>
+    </Sheet>
+    <Sheet bind:open={() => sheet === 'tv', () => (sheet = '')} title="Jogar com a TV">{@render tvHelp()}</Sheet>
+    <Sheet bind:open={() => sheet === 'settings', () => (sheet = '')} title="Ajustes da partida">
+      <SettingsPicker value={snap.settings} room onset={change} />
+    </Sheet>
     {@render dock()}
   </div>
 {/if}
@@ -298,6 +339,41 @@
     gap: 24px;
     margin: 12px 0 44px;
   }
+  .calls {
+    display: flex;
+    gap: 8px;
+    margin: 14px 0 0;
+  }
+  .calls .btn {
+    flex: 1 1 auto;
+    min-height: 52px;
+    padding: 0 1em;
+  }
+  .last {
+    width: 100%;
+    margin-top: 8px;
+  }
+  .rules {
+    margin-top: 10px;
+  }
+  .lobby header {
+    margin-bottom: 32px;
+  }
+  .qr.big {
+    display: block;
+    width: min(100%, 320px);
+    margin: 4px auto 14px;
+  }
+  .under {
+    text-align: center;
+    color: var(--soft);
+  }
+  .tv-help p + p {
+    margin-top: 10px;
+  }
+  .tv-help .btn {
+    margin: 18px 12px 0 0;
+  }
   .invite > div:first-child { min-width: 0; overflow-wrap: anywhere }
   h1 {
     margin-left: -0.04em;
@@ -326,7 +402,7 @@
   }
   main {
     display: grid;
-    gap: 48px;
+    gap: 40px;
     padding: 0 var(--pad) 48px;
   }
   main > :global(section) {
@@ -348,24 +424,25 @@
   }
   .who {
     display: flex;
-    align-items: baseline;
-    justify-content: space-between;
+    align-items: center;
     gap: 12px;
     padding-bottom: 10px;
     border-bottom: 1px solid var(--line);
   }
   .who strong {
+    flex: 1;
+    min-width: 0;
     font-size: 1.1875rem;
     font-weight: 750;
     overflow-wrap: anywhere;
   }
-  .who span {
+  .who > span:last-child {
     display: inline-flex;
     align-items: center;
     gap: 4px;
     color: var(--soft);
   }
-  .who .ready {
+  .who > .ready:last-child {
     color: var(--right);
     font-weight: 650;
   }
@@ -415,7 +492,7 @@
     font-weight: 700;
     cursor: pointer;
   }
-  details a { display: inline-block; padding: 8px 0 }
+  .tv-help a { display: inline-block; padding: 12px 0 }
   .retry {
     margin-top: 12px;
   }
@@ -428,6 +505,23 @@
     grid-template-columns: repeat(auto-fill, minmax(min(124px, 28vw), 1fr));
     gap: 20px 14px;
     margin-top: 22px;
+  }
+  .lobby .shelf {
+    grid-template-columns: none;
+    grid-template-rows: auto auto;
+    grid-auto-flow: column;
+    grid-auto-columns: min(31vw, 150px);
+    gap: 16px 12px;
+    margin: 18px calc(var(--pad) * -1) 0;
+    padding: 5px var(--pad);
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-padding-inline: var(--pad);
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+  }
+  .lobby .shelf > :global(li) {
+    scroll-snap-align: start;
   }
   .dock {
     position: sticky;
