@@ -7,7 +7,7 @@
     "dev:api": "wrangler dev",
     "dev:web": "vite",
     "types": "wrangler types worker/worker-configuration.d.ts",
-    "check": "svelte-check --tsconfig ./tsconfig.json && tsc -p worker/tsconfig.json",
+    "check": "node scripts/design.mjs && svelte-check --tsconfig ./tsconfig.json && tsc -p worker/tsconfig.json",
     "scenes": "node scripts/scenes.mjs",
     "shots": "node scripts/shots.mjs",
     "build": "vite build",
