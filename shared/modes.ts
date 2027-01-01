@@ -25,6 +25,8 @@ export interface Mode {
   hard?: boolean
   /** Speed never counts here, whatever the settings say. */
   calm?: boolean
+  /** Quizzes only: seconds between clues. The soundtrack knows 5, the usual, and 7.5. */
+  step?: number
   twist: Partial<Twist>
 }
 
@@ -162,6 +164,18 @@ export const QUIZZES = {
     calm: true,
     twist: {},
   },
+  geral: {
+    category: 'Conhecimento geral',
+    name: 'Você sabe essa?',
+    text: 'Ciência, história, geografia, artes, esportes e Brasil. Duas dicas chegam pelo caminho: quanto antes você responder, mais pontos.',
+    group: 'Conhecimento geral',
+    rule: 'race',
+    solo: true,
+    calm: true,
+    // There is a question and four options to read before the first hint.
+    step: 7.5,
+    twist: {},
+  },
 } satisfies Record<string, Mode & { category: string }>
 
 export const MODES = { ...MUSIC, ...QUIZZES }
@@ -169,6 +183,7 @@ export type ModeId = keyof typeof MODES
 export type QuizId = keyof typeof QUIZZES
 export const isQuiz = (id: ModeId): id is QuizId => Object.hasOwn(QUIZZES, id)
 export const categoryOf = (id: ModeId): string => isQuiz(id) ? QUIZZES[id].category : 'Música'
+export const stepOf = (id: ModeId): number => (MODES[id] as Mode).step ?? 5
 export const MODE_IDS = Object.keys(MODES) as ModeId[]
 export const LIVES = 3
 

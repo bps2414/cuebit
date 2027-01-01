@@ -58,7 +58,7 @@ export const saveQuiet = (quiet: boolean) => write('quiet', quiet)
 export const loadRoom = () => read('room', '')
 export const saveRoom = (code: string) => write('room', code)
 
-/** Songs and scenes of the last games, so new ones draw something else first. */
+/** Songs, scenes and questions of the last games, so new ones draw something else first. */
 export const loadHeard = () => read<string[]>('heard', [])
 export const addHeard = (vids: string[]) => write('heard', [...loadHeard().filter((v) => !vids.includes(v)), ...vids].slice(-1000))
 

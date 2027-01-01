@@ -105,7 +105,7 @@
     {#if !shown.solo}<span><Icon name="people" size={18} /> Só em sala</span>{/if}
   </p>
   {/if}
-  {#if isQuiz(value) && !room}
+  {#if isQuiz(value) && value !== 'geral' && !room}
     <!-- TVmaze and TMDB require this somewhere in the app. -->
     <details>
       <summary>Créditos das imagens</summary>
@@ -137,14 +137,17 @@
     margin-bottom: 18px;
   }
   .topics button {
-    flex: 1;
+    /* The longest names take more room, and two lines; the icons stay level. */
+    flex: 1 1 auto;
+    width: min-content;
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: center;
     gap: 6px;
-    min-width: 0;
     min-height: 72px;
+    padding: 8px 2px;
+    line-height: 1.2;
+    text-align: center;
     font-size: clamp(0.75rem, 3.4vw, 1rem);
     font-weight: 660;
     color: var(--soft);
@@ -164,10 +167,6 @@
     border-color: currentColor;
   }
   @media (hover: hover) { .topics button:hover { background: var(--fill) } }
-  @media (max-width: 540px) {
-    /* Four fit in a line when the longest one may take more room. */
-    .topics button { flex: auto; white-space: nowrap }
-  }
   .current .title {
     color: var(--accent);
     font-size: 1.5rem;

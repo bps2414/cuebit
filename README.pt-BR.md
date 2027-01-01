@@ -4,7 +4,7 @@
 
 Um jogo de adivinhar feito das coisas que você curte. Você recebe um pedaço de alguma coisa e diz o que é, sozinho ou numa sala ao vivo em que cada um traz o próprio gosto.
 
-Música é a primeira mídia: cole uma playlist do YouTube ou do Spotify, ouça um trecho e diga qual é. Filmes e séries têm um modo próprio, em que a cena aparece aos poucos, e outro contado só com emojis. Jogos também têm o deles, começando por um detalhe, e animes também, com três cenas da mais difícil pra mais fácil. As salas, regras, pontos e dicas estão aí pra outras mídias usarem também.
+Música é a primeira mídia: cole uma playlist do YouTube ou do Spotify, ouça um trecho e diga qual é. Filmes e séries têm um modo próprio, em que a cena aparece aos poucos, e outro contado só com emojis. Jogos também têm o deles, começando por um detalhe, e animes também, com três cenas da mais difícil pra mais fácil. Conhecimento geral tem perguntas com duas dicas pelo caminho. As salas, regras, pontos e dicas estão aí pra outras mídias usarem também.
 
 **Jogue: <https://cuebit.pages.dev>**
 
@@ -16,13 +16,14 @@ Música é a primeira mídia: cole uma playlist do YouTube ou do Spotify, ouça 
 | Filmes e séries | dá pra jogar, com o [seu pacote de cenas](docs/scenes.md) |
 | Jogos | dá pra jogar, com o mesmo pacote |
 | Anime | dá pra jogar, com o mesmo pacote |
+| Conhecimento geral | dá pra jogar, com 120 perguntas |
 | Imagens e o que mais der pra adivinhar por um pedaço | aberto a ideias |
 
 Quer adicionar uma? O [docs/adding-media.md](docs/adding-media.md) (em inglês) mostra onde entra cada parte.
 
 ## O que tem
 
-- 24 modos: clássico, guarda ou arrisca, juntos, duas de uma vez, ao contrário, abafado, só capas, sem opções, sabotagem, sobrevivência e mais.
+- 25 modos: clássico, guarda ou arrisca, juntos, duas de uma vez, ao contrário, abafado, só capas, sem opções, sabotagem, sobrevivência e mais.
 - Salas de até 12 pessoas por código de 4 letras ou QR code, sem conta. O trecho chega junto pra todo mundo, ou toca só no aparelho de quem criou.
 - Layout próprio pra celular e pra computador, onde dá pra jogar tudo pelo teclado.
 - Celular fraco é detectado e recebe uma tela mais leve, que deixa o processador pro trecho.
@@ -60,6 +61,7 @@ Se o seu login tem mais de uma conta na Cloudflare, coloque `CLOUDFLARE_ACCOUNT_
 | adicionar outra mídia | [docs/adding-media.md](docs/adding-media.md) (em inglês) |
 | escolher as cenas de filmes, séries, jogos e animes | [docs/scenes.md](docs/scenes.md) (em inglês) |
 | criar ou ajustar um modo | `shared/modes.ts` |
+| adicionar ou corrigir uma pergunta de conhecimento geral | `worker/quiz/questions.ts` |
 | ler playlists de outro site | `worker/sources/` |
 | trocar as playlists da tela inicial | `shared/featured.ts` |
 | entender como funciona | [docs/architecture.md](docs/architecture.md) (em inglês) |

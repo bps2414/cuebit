@@ -224,6 +224,7 @@
         {:else if q.answer.poster}
           <img class="art" src={q.answer.poster.url} alt="" />
         {/if}
+        {#if snap.settings.mode === 'geral'}<p class="soft">{q.prompt}</p>{/if}
         <FitTitle text={q.options[q.answer.correct]!} max={0.6} />
         {#if q.answer.explanation}<p>{q.answer.explanation}</p>{/if}
       {:else if r?.answer}
@@ -258,6 +259,8 @@
       <div class="bar" role="presentation"><i {@attach along(game, DRAIN, startAt, endsAt)}></i></div>
       {#if clue?.media}
         <Scene media={clue.media} alt={clue.text} />
+      {:else if q && snap.settings.mode === 'geral'}
+        <div class="verses">{#each q.clues.slice(1) as hint, i}<p><b>Dica {i + 1}</b> {hint.text}</p>{/each}</div>
       {:else if q}
         <div class="emojis">{q.clues.map((c) => c.text).join(' ')}</div>
       {:else if r?.verses}
