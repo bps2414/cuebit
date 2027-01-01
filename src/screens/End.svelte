@@ -6,6 +6,7 @@
   import { formatNum } from '../lib/format.ts'
   import type { Game } from '../lib/game.svelte.ts'
   import Icon from '../lib/Icon.svelte'
+  import { standings } from '../lib/ranking.ts'
   import { unlock } from '../lib/audio.ts'
   import { suggestion, loadSettings, saveSettings, updateRecord } from '../lib/store.ts'
 
@@ -16,15 +17,7 @@
   const count = $derived(snap.review ? snap.review.length + ' rodadas' : songCount(history.length))
   const suggested = $derived(suggestion(snap.settings.mode, snap.solo))
   const me = $derived(snap.players.find((p) => p.n === snap.me)!)
-  const survived = (p: { outAt: number | null }) => (p.outAt === null ? Infinity : p.outAt)
-  const ranking = $derived(
-    snap.players.filter((p) => p.on || p.score || history.some((h) => h.picks[p.n])).sort((a, b) => (mode.rule === 'lives' ? survived(b) - survived(a) || b.score - a.score : b.score - a.score)),
-  )
-  const tie = $derived(
-    ranking.length > 1 &&
-      ranking[0]!.score === ranking[1]!.score &&
-      (mode.rule !== 'lives' || survived(ranking[0]!) === survived(ranking[1]!)),
-  )
+  const { ranking, tie } = $derived(standings(snap))
   const title = $derived(
     snap.solo ? formatNum(me.score) : mode.rule === 'coop' ? `Vocês fizeram ${formatNum(me.score)}` : tie ? 'Empate' : ranking[0]!.n === snap.me ? 'Você venceu' : `${ranking[0]!.name} venceu`,
   )

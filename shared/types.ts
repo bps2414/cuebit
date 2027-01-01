@@ -124,6 +124,7 @@ export interface Snapshot {
   code: string
   solo: boolean
   phase: Phase
+  /** Player numbers start at 1. Zero is a read-only TV. */
   me: number
   host: number
   settings: Settings

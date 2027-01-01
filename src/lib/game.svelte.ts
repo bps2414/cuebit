@@ -44,25 +44,27 @@ export class Game {
   private beat = 0
   private pulse = 0
   private preloadTimer = 0
-  private offAudio: () => void
+  private offAudio?: () => void
 
   constructor(
     readonly code: string,
-    private name: string,
+    private readonly name: string | null,
   ) {
-    this.offAudio = audio.onAudioState(() => {
-      const running = audio.isRunning()
-      const wasSilent = this.silent
-      this.silent = !running
-      if (running && wasSilent && this.playing) this.replay()
-    })
-    this.silent = !audio.isRunning()
+    if (name !== null) {
+      this.offAudio = audio.onAudioState(() => {
+        const running = audio.isRunning()
+        const wasSilent = this.silent
+        this.silent = !running
+        if (running && wasSilent && this.playing) this.replay()
+      })
+      this.silent = !audio.isRunning()
+      this.pulse = window.setInterval(() => audio.revive() && this.replay(), 1500)
+      // Any tap brings the sound back, not only the button that asks for it.
+      window.addEventListener('pointerdown', this.touch)
+    }
     this.connect()
     this.beat = window.setInterval(() => this.checkPulse(20_000), 12_000)
-    this.pulse = window.setInterval(() => audio.revive() && this.replay(), 1500)
     document.addEventListener('visibilitychange', this.wake)
-    // Any tap brings the sound back, not only the button that asks for it.
-    window.addEventListener('pointerdown', this.touch)
     window.addEventListener('online', this.wake)
   }
 
@@ -84,7 +86,7 @@ export class Game {
   private wake = () => {
     if (this.dead || this.status === 'closed') return
     if (document.hidden) return this.syncMusic()
-    audio.wake()
+    if (this.name !== null) audio.wake()
     this.syncMusic()
     this.scheduleTick()
     this.retries = 0
@@ -106,8 +108,11 @@ export class Game {
   private connect() {
     const url = new URL(`/api/rooms/${this.code}/ws`, location.href)
     url.protocol = url.protocol.replace('http', 'ws')
-    url.searchParams.set('pid', playerId)
-    url.searchParams.set('name', this.name)
+    if (this.name === null) url.searchParams.set('tv', '1')
+    else {
+      url.searchParams.set('pid', playerId)
+      url.searchParams.set('name', this.name)
+    }
     const ws = new WebSocket(url)
     this.ws = ws
     ws.onopen = () => {
@@ -117,7 +122,7 @@ export class Game {
       this.bestTrip = Infinity
       this.readied = ''
       // The draw skips what anyone in the room heard lately, not only whoever created it.
-      this.send({ t: 'heard', vids: loadHeard() })
+      if (this.name !== null) this.send({ t: 'heard', vids: loadHeard() })
       for (let i = 0; i < 5; i++) setTimeout(() => this.send({ t: 'ping', c: performance.now() }), i * 180)
     }
     ws.onmessage = (e) => {
@@ -225,6 +230,11 @@ export class Game {
     const s = msg.s
     this.now = Date.now() + this.offset
     this.snap = s
+    if (this.name === null) {
+      this.scheduleTick()
+      this.syncScene()
+      return
+    }
     if (s.round || s.quiz) this.failed = ''
     if (s.phase === 'play' && before?.phase !== 'play' && (s.quiz ?? s.round)?.i === 0) rememberMode(s.settings.mode)
     if (s.phase === 'end') {
@@ -260,6 +270,7 @@ export class Game {
   }
 
   hears(s: Snapshot) {
+    if (this.name === null) return false
     const mine = s.solo || s.host === s.me
     // Background music from every phone in the living room would be a mess, so there it is one device unless asked.
     return isQuiz(s.settings.mode) ? (this.sound ?? mine) : s.settings.sound === 'all' || mine
@@ -275,6 +286,7 @@ export class Game {
   }
 
   private syncMusic() {
+    if (this.name === null) return
     const s = this.snap
     if (s && isQuiz(s.settings.mode)) return this.syncScore(s)
     const r = s?.round
@@ -349,9 +361,12 @@ export class Game {
     if (this.readied === key) return
     this.readied = key
     dropScenes()
-    if (!media) return this.send({ t: 'ready', i })
+    const ready = () => {
+      if (this.name !== null) this.send({ t: 'ready', i })
+    }
+    if (!media) return ready()
     // Whoever cannot load it stays quiet: the room moves on by itself after a few seconds.
-    loadScene(media.url).then(() => this.send({ t: 'ready', i }), () => {})
+    loadScene(media.url).then(ready, () => {})
   }
 
   private async listen(key: string, urls: string[], twist: Twist | null, start: number, elapsed: () => number, span: number, tries = 0) {
@@ -402,12 +417,13 @@ export class Game {
     window.removeEventListener('pointerdown', this.touch)
     document.removeEventListener('visibilitychange', this.wake)
     window.removeEventListener('online', this.wake)
-    this.offAudio()
+    this.offAudio?.()
     dropScenes()
+    this.ws?.close(1000)
+    if (this.name === null) return
     audio.stop()
     audio.hush()
     audio.keep([])
     audio.compose([])
-    this.ws?.close(1000)
   }
 }

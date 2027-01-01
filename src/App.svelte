@@ -5,7 +5,9 @@
   let path = $state(location.pathname)
   /** Set when the player has just tapped their way in, so the join screen can be skipped. */
   let entered = $state(false)
-  const code = $derived(path.match(/^\/s\/([a-z]{4})\/?$/i)?.[1]?.toUpperCase())
+  const room = $derived(path.match(/^\/(s|tv)\/([a-z]{4})\/?$/i))
+  const code = $derived(room?.[2]?.toUpperCase())
+  const tv = $derived(room?.[1]?.toLowerCase() === 'tv')
 
   let RoomComp = $state.raw<typeof RoomType | null>(null)
   let loadingRoom: Promise<typeof RoomType> | null = null
@@ -35,7 +37,7 @@
 
 {#if code}
   {#if RoomComp}
-    {#key code}<RoomComp {code} {entered} {go} />{/key}
+    {#key path}<RoomComp {code} {tv} {entered} {go} />{/key}
   {/if}
 {:else}
   <Home {go} />

@@ -29,6 +29,8 @@ import { freshPreview, guessMatches, norm } from './deezer.ts'
 import { findVerses } from './lyrics.ts'
 
 const MAX_PLAYERS = 12
+// Socket tags survive hibernation. This one can never be a valid player id.
+const TV = 'tv'
 export const MAX_LISTS = 24
 /** An empty room waits a day for its people to come back. */
 const IDLE_MS = 24 * 3600_000
@@ -293,20 +295,25 @@ export class Room extends DurableObject<Env> {
     const url = new URL(req.url)
     const pid = url.searchParams.get('pid') ?? ''
     const name = (url.searchParams.get('name') ?? '').trim().slice(0, 16) || 'Alguém'
-    if (!/^[\w-]{16,64}$/.test(pid)) return new Response('pid inválido', { status: 400 })
+    const tv = url.searchParams.get('tv') === '1'
+    if (!tv && !/^[\w-]{16,64}$/.test(pid)) return new Response('pid inválido', { status: 400 })
 
     const [client, server] = Object.values(new WebSocketPair()) as [WebSocket, WebSocket]
     let player = s.players.find((p) => p.pid === pid)
-    const refusal = player
-      ? null
-      : s.solo && pid !== s.creator
-        ? 'Essa partida é solo.'
-        : pid !== s.creator && this.here().length >= MAX_PLAYERS
-          ? 'A sala está cheia.'
-          : null
+    const refusal = s.solo && (tv || pid !== s.creator)
+      ? 'Essa partida é solo.'
+      : !tv && !player && pid !== s.creator && this.here().length >= MAX_PLAYERS
+        ? 'A sala está cheia.'
+        : null
     if (refusal) {
       server.accept()
       server.close(4003, refusal)
+      return new Response(null, { status: 101, webSocket: client })
+    }
+    if (tv) {
+      this.ctx.acceptWebSocket(server, [TV])
+      const on = new Set(this.here().map((p) => p.n))
+      this.send(server, { t: 'state', s: this.snapshot(null, on, this.host()) })
       return new Response(null, { status: 101, webSocket: client })
     }
     const oldSockets = this.ctx.getWebSockets(pid)
@@ -356,6 +363,7 @@ export class Room extends DurableObject<Env> {
     }
     if (m?.t === 'ping') return this.send(ws, { t: 'pong', c: m.c, s: Date.now() })
     const pid = this.ctx.getTags(ws)[0]
+    if (pid === TV) return
     const me = s.players.find((p) => p.pid === pid)
     if (!me) return
     switch (m?.t) {
@@ -460,6 +468,7 @@ export class Room extends DurableObject<Env> {
     const s = this.s
     if (!s) return
     const pid = this.ctx.getTags(ws)[0]!
+    if (pid === TV) return
     if (this.ctx.getWebSockets(pid).some((o) => o !== ws && o.readyState === WebSocket.OPEN)) return
     const p = s.players.find((p) => p.pid === pid)
     if (s.phase === 'lobby' && !s.solo) {
@@ -477,8 +486,9 @@ export class Room extends DurableObject<Env> {
   async alarm() {
     const s = this.s
     if (!s) return
-    if (!this.ctx.getWebSockets().length) {
+    if (!this.ctx.getWebSockets().some((ws) => this.ctx.getTags(ws)[0] !== TV)) {
       if (Date.now() - s.seen >= IDLE_MS - 5000) {
+        for (const ws of this.ctx.getWebSockets(TV)) ws.close(4003, 'A sala fechou por inatividade.')
         this.s = undefined
         this.chat = []
         await this.ctx.storage.deleteAll()
@@ -520,7 +530,7 @@ export class Room extends DurableObject<Env> {
     this.chat = [...this.chat, full].slice(-MAX_CHAT)
     this.s!.seen = full.at
     this.ctx.storage.kv.put('c', this.chat)
-    for (const ws of this.ctx.getWebSockets()) if (ws !== gone) this.send(ws, { t: 'chat', msg: full })
+    for (const ws of this.ctx.getWebSockets()) if (ws !== gone && this.ctx.getTags(ws)[0] !== TV) this.send(ws, { t: 'chat', msg: full })
     return full
   }
 
@@ -1148,13 +1158,15 @@ export class Room extends DurableObject<Env> {
     const host = this.host(gone)
     for (const ws of this.ctx.getWebSockets()) {
       if (ws === gone) continue
-      const me = this.s!.players.find((p) => p.pid === this.ctx.getTags(ws)[0])
-      if (me) this.send(ws, { t: 'state', s: this.snapshot(me, on, host) })
+      const pid = this.ctx.getTags(ws)[0]
+      const me = pid === TV ? null : this.s!.players.find((p) => p.pid === pid)
+      if (me !== undefined) this.send(ws, { t: 'state', s: this.snapshot(me, on, host) })
     }
   }
 
-  private snapshot(me: Player, on: Set<number>, host: number): Snapshot {
+  private snapshot(me: Player | null, on: Set<number>, host: number): Snapshot {
     const s = this.s!
+    const n = me?.n ?? 0
     const inRound = s.phase === 'load' || s.phase === 'play' || s.phase === 'reveal'
     const r = inRound ? s.rounds[s.cur] : undefined
     const quiz = s.phase === 'play' || s.phase === 'reveal' ? s.quizzes?.[s.cur] : undefined
@@ -1163,10 +1175,10 @@ export class Room extends DurableObject<Env> {
       code: s.code,
       solo: s.solo,
       phase: s.phase,
-      me: me.n,
+      me: n,
       host,
       settings: s.settings,
-      hints: me.hints ?? s.settings.hints,
+      hints: me ? me.hints ?? s.settings.hints : 0,
       players: s.players.map((p) => ({
         n: p.n,
         name: p.name,
@@ -1182,34 +1194,34 @@ export class Room extends DurableObject<Env> {
       })),
       lists: s.lists,
       total: s.settings.mode === 'letras' ? Math.min(s.rounds.length, s.settings.rounds) : (s.quizzes ?? s.rounds).length,
-      quiz: quiz && quizView(quiz, s.cur, me.n, s.phase === 'reveal', s.deadline),
+      quiz: quiz && quizView(quiz, s.cur, n, s.phase === 'reveal', s.deadline),
       scene: s.phase === 'load' && s.quizzes?.[s.cur] ? { i: s.cur, media: s.quizzes[s.cur]!.question.clues[0]!.media } : undefined,
       review: s.phase === 'end' ? s.quizzes?.map(reviewQuiz) : undefined,
       round: r && (r.preview || r.verses)
         ? {
             i: s.cur,
-            preview: r.verses && s.phase !== 'reveal' ? null : r.preview,
+            preview: !me || (r.verses && s.phase !== 'reveal') ? null : r.preview,
             verses: r.verses?.slice(0, -1),
-            preview2: r.preview2 ?? null,
+            preview2: me ? r.preview2 ?? null : null,
             offset: r.offset ?? 0,
             cover: s.phase === 'reveal' ? r.track.cover : null,
-            cut: r.hints?.[me.n] ?? [],
-            clue: r.hints?.[me.n] ? r.verses?.at(-1) ?? (r.twist.ask === 'type' ? clue(r.track) : '') : '',
-            twist: r.curse && r.curse.by !== me.n ? { ...r.twist, ...CURSES[r.curse.id].twist } : r.twist,
+            cut: r.hints?.[n] ?? [],
+            clue: r.hints?.[n] ? r.verses?.at(-1) ?? (r.twist.ask === 'type' ? clue(r.track) : '') : '',
+            twist: r.curse && r.curse.by !== n ? { ...r.twist, ...CURSES[r.curse.id].twist } : r.twist,
             curse: r.curse,
             // Covers only: the names would be sitting in the page for anyone to read.
             options: r.twist.ask === 'cover' && s.phase !== 'reveal' ? r.options.map((o) => ({ ...o, title: '', artist: '' })) : r.options,
             startAt: r.startAt,
             endsAt: r.endsAt,
-            myPick: r.picks[me.n]?.i ?? null,
+            myPick: r.picks[n]?.i ?? null,
             mates:
-              MODES[s.settings.mode].rule === 'coop' ? Object.fromEntries(Object.entries(r.picks).map(([n, p]) => [n, p.i])) : null,
+              me && MODES[s.settings.mode].rule === 'coop' ? Object.fromEntries(Object.entries(r.picks).map(([n, p]) => [n, p.i])) : null,
             ...(s.phase === 'reveal' && {
               answer: { correct: r.correct, song: song(r.track), second: r.second ? song(r.second) : null, gains: r.gains ?? {}, picks: r.picks, until: s.deadline, saboteur: s.saboteur, curse: s.curse },
             }),
           }
         : null,
-      next: next?.preview && !next.verses ? { preview: next.preview, preview2: next.preview2 ?? null } : null,
+      next: me && next?.preview && !next.verses ? { preview: next.preview, preview2: next.preview2 ?? null } : null,
       history:
         s.phase === 'end'
           ? s.rounds.map((r) => ({ song: song(r.track), second: r.second ? song(r.second) : null, correct: r.correct, options: r.options, picks: r.picks }))

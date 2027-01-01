@@ -21,7 +21,7 @@
   let mine = $state.raw(loadLists())
   let featured = $state.raw<ListSummary[]>([])
   let shelfState = $state<'loading' | 'ok' | 'failed'>('loading')
-  let copied = $state(false)
+  let copied = $state('')
   async function loadShelf() {
     shelfState = 'loading'
     try {
@@ -40,6 +40,7 @@
   })
 
   const link = $derived(`${location.origin}/s/${snap.code}`)
+  const tvLink = $derived(`${location.origin}/tv/${snap.code}`)
   const qr = $derived(renderSVG(link, { border: 1, whiteColor: 'transparent', blackColor: '#100e14' }))
   const here = $derived(snap.players.filter((p) => p.on))
   const me = $derived(snap.players.find((p) => p.n === snap.me)!)
@@ -68,12 +69,13 @@
     saveLists(mine)
     if (!owns(l.id)) game.send({ t: 'addList', id: l.id })
   }
-  async function share() {
+  async function share(url: string) {
     try {
-      if (navigator.share && matchMedia('(pointer: coarse)').matches) return await navigator.share({ title: 'Cuebit', text: `Entra na minha sala: ${snap.code}`, url: link })
-      await navigator.clipboard.writeText(link)
-      copied = true
-      setTimeout(() => (copied = false), 2000)
+      const text = url === tvLink ? `Abra na TV para acompanhar a sala ${snap.code}` : `Entra na minha sala: ${snap.code}`
+      if (navigator.share && matchMedia('(pointer: coarse)').matches) return await navigator.share({ title: 'Cuebit', text, url })
+      await navigator.clipboard.writeText(url)
+      copied = url
+      setTimeout(() => (copied = ''), 2000)
     } catch {
       // Share sheet dismissed.
     }
@@ -100,8 +102,14 @@
     <div>
       <h1 aria-label="Código da sala: {snap.code.split('').join(' ')}">{snap.code}</h1>
       <p>Compartilhe o código ou o link para chamar a galera.</p>
-      <button class="btn main" onclick={share}><Icon name="share" size={20} />{copied ? 'Link copiado' : 'Mandar o link'}</button>
+      <button class="btn main" onclick={() => share(link)}><Icon name="share" size={20} />{copied === link ? 'Link copiado' : 'Mandar o link'}</button>
       {#if onreview}<button class="btn" onclick={onreview}>Ver último resultado</button>{/if}
+      <details>
+        <summary><Icon name="tv" size={20} />Modo TV</summary>
+        <p>Na TV, abra {location.host}, digite <b>{snap.code}</b> e escolha <b>Sou a TV</b>. Ou envie o link direto. O som fica nos aparelhos de quem joga.</p>
+        <button class="btn" onclick={() => share(tvLink)}>{copied === tvLink ? 'Link copiado' : 'Enviar link da TV'}</button>
+        <a href={tvLink} target="_blank" rel="noopener">Abrir em outra aba</a>
+      </details>
     </div>
     <div class="qr" role="img" aria-label="QR code do link da sala">{@html qr}</div>
   </div>
@@ -281,6 +289,7 @@
     gap: 24px;
     margin: 12px 0 44px;
   }
+  .invite > div:first-child { min-width: 0; overflow-wrap: anywhere }
   h1 {
     margin-left: -0.04em;
     font-size: clamp(4rem, 22vw, 6rem);
@@ -388,6 +397,16 @@
   .invite .btn {
     margin: 0 6px 8px 0;
   }
+  summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: fit-content;
+    padding: 10px 0;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  details a { display: inline-block; padding: 8px 0 }
   .retry {
     margin-top: 12px;
   }

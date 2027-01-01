@@ -15,14 +15,16 @@
   import type LobbyType from './Lobby.svelte'
   import Round from './Round.svelte'
   import Quiz from './Quiz.svelte'
+  import type TVType from './TV.svelte'
   import { isQuiz, MODES } from '../../shared/modes.ts'
   import { topicOf } from '../lib/topics.ts'
 
-  let { code, entered, go }: { code: string; entered: boolean; go: (to: string, joined?: boolean) => void } = $props()
+  let { code, tv, entered, go }: { code: string; tv: boolean; entered: boolean; go: (to: string, joined?: boolean) => void } = $props()
 
   let LobbyComp = $state.raw<typeof LobbyType | null>(null)
   let EndComp = $state.raw<typeof EndType | null>(null)
   let ChatComp = $state.raw<typeof ChatType | null>(null)
+  let TVComp = $state.raw<typeof TVType | null>(null)
   let lobbyJob: Promise<typeof LobbyType> | null = null
   let endJob: Promise<typeof EndType> | null = null
   let chatJob: Promise<typeof ChatType> | null = null
@@ -49,13 +51,13 @@
   // Each phase is its own screen, so it opens from the top.
   const screen = $derived(!snap ? 'gate' : snap.quiz ? `quiz ${snap.quiz.i}` : snap.round ? `round ${snap.round.i}` : review ? 'review' : snap.phase)
   const inlineChat = $derived(desktop.current && !review && !!snap && !snap.solo && (snap.phase === 'lobby' || !!snap.round))
-  const showFab = $derived(!!game && !!snap && !snap.solo && !inlineChat && (desktop.current || snap.phase === 'end' || review || (!snap.round && snap.phase !== 'lobby')))
+  const showFab = $derived(!tv && !!game && !!snap && !snap.solo && !inlineChat && (desktop.current || snap.phase === 'end' || review || (!snap.round && snap.phase !== 'lobby')))
   $effect(() => {
     void screen
     scrollTo(0, 0)
   })
   $effect(() => {
-    if (!snap) return
+    if (!snap || tv) return
     if (snap.phase === 'lobby' && !snap.solo && !LobbyComp) {
       lobbyJob ??= import('./Lobby.svelte').then((m) => (LobbyComp = m.default))
     }
@@ -84,10 +86,14 @@
     saveRoom(code)
     game = new Game(code, name.trim())
   }
+  let disposed = false
   async function look() {
     missing = ''
     try {
-      info = await getRoom(code)
+      const [room, display] = await Promise.all([getRoom(code), tv ? import('./TV.svelte') : null])
+      info = room
+      TVComp = display?.default ?? null
+      if (tv && !info.solo && !disposed) game = new Game(code, null)
     } catch (e) {
       missing = (e as Error).message
       gone = e instanceof ApiError && e.status === 404
@@ -98,7 +104,10 @@
     if (entered) enter()
     else void look()
   })
-  onDestroy(() => game?.leave())
+  onDestroy(() => {
+    disposed = true
+    game?.leave()
+  })
 </script>
 
 <svelte:window onkeydown={roomKeys} />
@@ -121,7 +130,7 @@
   </main>
 {:else if !game && info}
   <main class="gate">
-    {#if info.solo && !info.known}
+    {#if info.solo && (tv || !info.known)}
       <h1>Essa partida é solo</h1>
       <p>Quem criou está jogando sozinho. Você pode começar a sua.</p>
       <button class="btn main" onclick={() => go('/')}>Começar a minha</button>
@@ -141,10 +150,14 @@
         <input bind:value={name} maxlength="16" placeholder="Seu nome" aria-label="Seu nome" autocomplete="nickname" />
         <button class="btn main" disabled={!name.trim()}>Entrar</button>
       </form>
+      <button class="btn" onclick={() => go(`/tv/${code}`)}><Icon name="tv" />Sou a TV</button>
+      <small>Mostra a partida e as respostas. O som continua nos aparelhos de quem joga.</small>
     {/if}
   </main>
 {:else if game && snap}
-  {#if snap.phase === 'lobby' && !snap.solo && review && game.lastEnd}
+  {#if tv}
+    {#if TVComp}<TVComp {game} {snap} {go} />{/if}
+  {:else if snap.phase === 'lobby' && !snap.solo && review && game.lastEnd}
     {#if EndComp}<EndComp {game} snap={game.lastEnd} {go} onback={() => (review = false)} />{/if}
   {:else if snap.phase === 'lobby' && !snap.solo}
     {#if LobbyComp}<LobbyComp {game} {snap} {go} onreview={game.lastEnd ? () => (review = true) : undefined} />{/if}
