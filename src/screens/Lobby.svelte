@@ -6,6 +6,7 @@
   import AddList from '../lib/AddList.svelte'
   import { getFeatured, listName } from '../lib/api.ts'
   import Chat from '../lib/Chat.svelte'
+  import Countdown from '../lib/Countdown.svelte'
   import { desktop } from '../lib/device.svelte.ts'
   import { formatList } from '../lib/format.ts'
   import type { Game } from '../lib/game.svelte.ts'
@@ -193,13 +194,14 @@
 {/snippet}
 {#snippet dock()}
   <div class="dock">
-    <p aria-live="polite">
+    {#if snap.until}<Countdown {game} {snap} text="Começa" />
+    {:else}<p aria-live="polite">
       {#if block}{block}
       {:else if me.ready && !waiting.length && returning.length}Esperando {names(returning)} voltar.
       {:else if me.ready}{waiting.length ? `${waiting.length > 1 ? 'Faltam' : 'Falta'} ${names(waiting)}.` : 'Começando…'}
       {:else if waiting.length < here.length - 1}{names(here.filter((p) => p.ready).map((p) => p.name))} já {here.filter((p) => p.ready).length > 1 ? 'estão prontos' : 'está pronto'}. E você?
       {:else}Começa quando todo mundo estiver pronto.{/if}
-    </p>
+    </p>{/if}
     <button class={['btn', { main: !me.ready }]} disabled={!!block && !me.ready} onclick={() => game.act({ t: 'agree', on: !me.ready })}>
       {#if me.ready}Mudei de ideia{:else}<Icon name="check" size={20} />Estou pronto{/if}
     </button>

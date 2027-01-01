@@ -27,7 +27,7 @@
     background: oklch(0.8 0.13 var(--hue));
     color: var(--ink);
     font-style: normal;
-    font-weight: 800;
+    font-weight: var(--w-black);
     line-height: 1;
   }
   .off {
@@ -42,7 +42,7 @@
     width: 1.2em;
     height: 1.2em;
     border-radius: 50%;
-    background: #fff;
+    background: var(--text);
     color: var(--ink);
   }
   b :global(svg) {

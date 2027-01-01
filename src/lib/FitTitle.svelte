@@ -10,8 +10,8 @@
 
 <style>
   .fit {
-    font-size: clamp(1.75rem, calc(var(--k) * min(19cqi, 6rem)), 6rem);
-    font-weight: 850;
+    font-size: clamp(1.75rem, calc(var(--k) * min(19cqi, var(--type-hero))), var(--type-hero)); /* design: a title grows to fill its line */
+    font-weight: var(--w-black);
     line-height: 0.96;
     letter-spacing: -0.03em;
     text-wrap: balance;

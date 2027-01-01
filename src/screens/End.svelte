@@ -3,6 +3,7 @@
   import { MODES } from '../../shared/modes.ts'
   import { coverUrl, songCount, songLink, type Snapshot } from '../../shared/types.ts'
   import { awards } from '../lib/awards.ts'
+  import Countdown from '../lib/Countdown.svelte'
   import FitTitle from '../lib/FitTitle.svelte'
   import { formatNum } from '../lib/format.ts'
   import type { Game } from '../lib/game.svelte.ts'
@@ -36,8 +37,10 @@
     if (snap.solo) record = updateRecord(snap.settings, me.score)
   })
 
+  const early = $derived(!game.skippable(snap))
+
   function tryMode() {
-    if (!suggested || busy) return
+    if (!suggested || busy || early) return
     if (snap.solo) saveSettings({ ...loadSettings(), mode: suggested })
     busy = true
     game.act({ t: 'again', mode: suggested })
@@ -89,7 +92,7 @@
       {:else}
         <button
           class="btn main"
-          disabled={busy}
+          disabled={busy || early}
           onclick={() => {
             unlock()
             busy = true
@@ -99,8 +102,10 @@
       {/if}
       <button class="btn" onclick={() => go('/')}>Início</button>
     </div>
+    {#if onback}<p class="back">A sala já voltou pro lobby. Leia com calma, a próxima só começa com você.</p>
+    {:else if !snap.solo}<div class="back"><Countdown {game} {snap} text="Volta pra sala" /></div>{/if}
     {#if !onback && suggested}
-      <button class="suggest" disabled={busy} onclick={tryMode}>
+      <button class="suggest" disabled={busy || early} onclick={tryMode}>
         {snap.solo ? 'Experimentar' : 'Sugerir na sala'} <b>{MODES[suggested].name}</b> <Icon name="next" size={16} />
       </button>
     {/if}
@@ -192,6 +197,7 @@
 </div>
 
 <style>
+  header .back { margin: 20px 0 0; max-width: 420px; color: var(--soft); font-size: var(--type-support) }
   .suggest { margin-top: 16px; min-height: 44px }
   .suggest b { text-decoration: underline; text-underline-offset: 4px }
   .questions li { display: grid; gap: 5px; padding: 16px 0; border-bottom: 1px solid var(--line) }

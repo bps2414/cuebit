@@ -1,19 +1,29 @@
 <script lang="ts">
-  import { flip } from 'svelte/animate'
   import { renderSVG } from 'uqr'
   import { isQuiz, MODES, twistLabel, type Mode } from '../../shared/modes.ts'
   import { speedOf, valueAt } from '../../shared/score.ts'
-  import { coverUrl, pairOf, type ChatMessage, type Snapshot } from '../../shared/types.ts'
-  import { along, DRAIN } from '../lib/along.ts'
+  import { coverUrl, INTRO_MS, pairOf, type ChatMessage, type Snapshot } from '../../shared/types.ts'
+  import { along, FADE } from '../lib/along.ts'
   import { listName } from '../lib/api.ts'
   import { awards } from '../lib/awards.ts'
+  import Board from '../lib/Board.svelte'
+  import Choice from '../lib/Choice.svelte'
+  import Choices from '../lib/Choices.svelte'
+  import Clock from '../lib/Clock.svelte'
+  import Countdown from '../lib/Countdown.svelte'
+  import Crowd from '../lib/Crowd.svelte'
   import FitTitle from '../lib/FitTitle.svelte'
   import { formatList, formatNum, formatSeconds } from '../lib/format.ts'
   import type { Game } from '../lib/game.svelte.ts'
+  import Hints from '../lib/Hints.svelte'
+  import { stageHue } from '../lib/hue.ts'
   import Icon from '../lib/Icon.svelte'
+  import Intro from '../lib/Intro.svelte'
   import { standings } from '../lib/ranking.ts'
+  import { isLast, playing as stillIn, resultOf } from '../lib/results.ts'
   import Scene from '../lib/Scene.svelte'
   import { settingsLine } from '../lib/settings.ts'
+  import Stage from '../lib/Stage.svelte'
   import Volume from '../lib/Volume.svelte'
   import Who from '../lib/Who.svelte'
 
@@ -30,37 +40,24 @@
   const reveal = $derived(snap.phase === 'reveal')
   const startAt = $derived(round?.startAt ?? 0)
   const endsAt = $derived(round?.endsAt ?? 0)
-  const until = $derived(r?.answer?.until ?? q?.answer?.until ?? 0)
-  const countdown = $derived(round ? Math.ceil((startAt - game.now) / 1000) : 0)
-  const left = $derived(round ? Math.max(0, Math.min(Math.ceil((endsAt - startAt) / 1000), Math.ceil((endsAt - game.now) / 1000))) : 0)
+  const i = $derived(round?.i ?? snap.scene?.i ?? 0)
+  const started = $derived(!!round && (reveal || (snap.phase === 'play' && game.now >= startAt)))
   const speed = $derived(speedOf(mode, snap.settings.speed))
   const worth = $derived(q ? q.value : r && speed !== 'off' ? valueAt(game.now - startAt, endsAt - startAt, speed, r.twist.ask) : 0)
 
   const { ranking, tie } = $derived(standings(snap))
-  const players = $derived(lobby ? snap.players.filter((p) => p.on || p.away) : ranking)
+  const gathered = $derived(snap.players.filter((p) => p.on || p.away))
   const first = $derived(ranking[0])
-  const top = $derived(Math.max(1, first?.score ?? 1))
-  const playing = $derived(snap.players.filter((p) => p.on && p.outAt === null))
-  const answered = $derived(playing.filter((p) => p.answered).length)
+  const playing = $derived(stillIn(snap))
   const options = $derived(q ? q.options.map((title) => ({ title, artist: '', cover: undefined })) : (r?.options ?? []))
   const nameOf = (n: number) => snap.players.find((p) => p.n === n)?.name ?? 'Alguém'
   const honours = $derived(end ? awards(snap) : [])
   const lists = $derived(lobby && !isQuiz(snap.settings.mode) ? snap.lists : [])
   const podium = $derived([ranking[1], ranking[0], ranking[2]].filter((p) => p !== undefined))
 
-  /** What each one answered and how it went, whatever the kind of round. */
-  function result(n: number) {
-    const solved = q?.answer?.results[n]
-    if (q?.answer) return { choices: solved ? [solved.choice] : [], hit: !!solved?.hit, gain: solved?.points ?? 0, ms: solved?.ms ?? 0 }
-    const answer = r?.answer
-    const pick = answer?.picks[n]
-    const gain = answer?.gains[n] ?? 0
-    if (!pick || !answer) return { choices: [], hit: false, gain, ms: 0 }
-    return { choices: answer.second ? pairOf(pick.i) : [pick.i], hit: pick.i === answer.correct, gain, ms: pick.ms }
-  }
   const right = $derived<number[]>(q?.answer ? [q.answer.correct] : r?.answer ? (r.answer.second ? pairOf(r.answer.correct) : [r.answer.correct]) : [])
-  const voters = (i: number) => snap.players.filter((p) => result(p.n).choices.includes(i))
-  const hits = $derived(reveal ? snap.players.map((p) => ({ n: p.n, ...result(p.n) })).filter((x) => x.hit).sort((a, b) => a.ms - b.ms) : [])
+  const voters = (i: number) => snap.players.filter((p) => resultOf(snap, p.n)?.choices.includes(i))
+  const hits = $derived(reveal ? snap.players.map((p) => ({ n: p.n, ...resultOf(snap, p.n)! })).filter((x) => x.hit).sort((a, b) => a.ms - b.ms) : [])
   /** One line about how the round went, for the room to talk about. */
   const remark = $derived.by(() => {
     if (!reveal) return ''
@@ -70,19 +67,28 @@
     if (hits.length === playing.length && playing.length > 1) return `Todo mundo acertou. ${nameOf(quickest.n)} foi mais rápido: ${formatSeconds(quickest.ms)}.`
     return quickest.ms ? `${nameOf(quickest.n)} acertou primeiro, em ${formatSeconds(quickest.ms)}.` : ''
   })
-  /** What is at stake, while the next round loads. */
+  /** What is at stake, said before each round but the first. */
   const story = $derived.by(() => {
     const [a, b] = ranking
-    const i = round?.i ?? snap.scene?.i ?? 0
-    if (!i || !a) return mode.text
+    if (!i || !a) return ''
     const last = i + 1 === snap.total && mode.rule !== 'lives'
     if (mode.rule === 'coop') return `O time tem ${formatNum(a.score)} pontos e ${a.lives} ${a.lives === 1 ? 'vida' : 'vidas'}.`
     const hot = [...ranking].sort((x, y) => y.streak - x.streak)[0]!
     if (last && b) return a.score === b.score ? `Última rodada, e ${a.name} e ${b.name} estão empatados.` : `Última rodada. ${a.name} defende ${formatNum(a.score - b.score)} pontos de vantagem.`
     if (hot.streak > 2) return `${hot.name} já acertou ${hot.streak} seguidas.`
-    if (!b) return mode.text
+    if (!b) return ''
     return a.score === b.score ? `${a.name} e ${b.name} dividem a ponta.` : `${a.name} lidera, ${formatNum(a.score - b.score)} pontos à frente de ${b.name}.`
   })
+
+  // The buttons step back while a game is on, and come back for a mouse, a remote or a keyboard.
+  let awake = $state(false)
+  let sleep = 0
+  function stir() {
+    awake = true
+    clearTimeout(sleep)
+    sleep = window.setTimeout(() => (awake = false), 4000)
+  }
+  $effect(() => () => clearTimeout(sleep))
 
   // Reactions fly over whatever is on; messages stay just long enough to be read.
   let flying = $state.raw<{ id: number; text: string; name: string; x: number }[]>([])
@@ -131,65 +137,92 @@
   })
 </script>
 
-{#snippet votes()}
-  <ol class={['options', { artwork: r?.twist.ask === 'cover' }]}>
-    {#each options as option, i}
-      <li class={{ right: right.includes(i), wrong: reveal && !right.includes(i) }}>
-        <b>{#if right.includes(i)}<Icon name="check" size={28} />{:else}{q ? String.fromCharCode(65 + i) : i + 1}{/if}</b>
-        {#if option.cover && r?.twist.ask === 'cover'}
-          <img src={coverUrl(option.cover, 264)} alt={`Capa ${i + 1}`} />
-        {:else}
-          <span>{option.title}{#if option.artist}<small>{option.artist}</small>{/if}</span>
-        {/if}
-        {#if reveal}<div class="voters">{#each voters(i) as p (p.n)}<Who n={p.n} name={p.name} />{/each}</div>{/if}
-      </li>
+<svelte:window onpointermove={stir} onkeydown={stir} />
+
+{#snippet choices()}
+  <Choices many={options.length > 4} art={r?.twist.ask === 'cover'}>
+    {#each options as o, n (n)}
+      <Choice
+        title={o.title}
+        sub={o.artist}
+        cover={o.cover}
+        art={r?.twist.ask === 'cover'}
+        hint="Capa {n + 1}"
+        fog={!reveal && r?.twist.muffle === 'open' ? along(game, FADE, startAt, endsAt) : undefined}
+        state={!reveal ? '' : right.includes(n) ? 'right' : 'wrong'}
+      >
+        {#if reveal}<span class="voters">{#each voters(n) as p (p.n)}<Who n={p.n} name={p.name} />{/each}</span>{/if}
+      </Choice>
     {/each}
-  </ol>
+  </Choices>
 {/snippet}
 
-<main>
+{#snippet join(small = false)}
+  <div class={['join', { small }]}>
+    <div class="qr" role="img" aria-label="QR code para jogar pelo celular">{@html qr}</div>
+    {#if small}<p>Chegou agora? <b>{code}</b> em {location.host}</p>
+    {:else}
+      <div>
+        <h1>{code}</h1>
+        <p>Aponte a câmera do celular ou digite o código em <b>{location.host}</b></p>
+      </div>
+    {/if}
+  </div>
+{/snippet}
+
+{#if !end}<Stage round={i} hue={stageHue(snap.settings.mode, i)} still />{/if}
+
+<main class={{ split: lobby || reveal || end }}>
   <header>
-    <strong><Icon name="tv" size={30} /> Sala {code}</strong>
-    <span>{mode.name}{#if round}, {round.i + 1}{mode.rule === 'lives' ? 'ª música' : ` de ${snap.total}`}{/if}</span>
-    {#if snap.tvAudio === 'waiting'}
-      <button class="btn main" onclick={() => game.enableTvSound()}><Icon name="sound" />Ativar som na TV</button>
-    {:else if snap.tvAudio === 'here'}
-      <Volume />
-    {:else if snap.tvAudio === 'elsewhere'}
-      <span>Som em outra TV</span>
-    {/if}
-    {#if canFull}
-      <button onclick={() => setFull(!full)}><Icon name={full ? 'shrink' : 'expand'} />{full ? 'Sair da tela cheia' : 'Tela cheia'}</button>
-    {/if}
-    <button onclick={() => go('/')}>Sair da TV <Icon name="x" /></button>
+    <b>Sala {code}</b>
+    {#if !lobby}<span class="num">{mode.name}{#if !end && snap.total}, {mode.rule === 'lives' ? `música ${i + 1}` : `${i + 1} de ${snap.total}`}{/if}</span>{/if}
+    <div class="tools">
+      {#if snap.tvAudio === 'waiting'}
+        <button class="btn main" onclick={() => game.enableTvSound()}><Icon name="sound" />Ativar som na TV</button>
+      {:else if snap.tvAudio === 'elsewhere'}
+        <span>Som em outra TV</span>
+      {/if}
+      <div class={['quiet', { shown: awake || lobby || end }]}>
+        {#if snap.tvAudio === 'here'}<Volume />{/if}
+        {#if canFull}<button class="btn" onclick={() => setFull(!full)}><Icon name={full ? 'shrink' : 'expand'} size={18} />{full ? 'Sair da tela cheia' : 'Tela cheia'}</button>{/if}
+        <button class="btn" onclick={() => go('/')}>Sair da TV</button>
+      </div>
+    </div>
   </header>
 
-  <section aria-label="Partida">
-    {#if lobby}
-      <div class="join">
-        <div class="qr" role="img" aria-label="QR code para jogar pelo celular">{@html qr}</div>
-        <div>
-          <h1>{code}</h1>
-          <p>Aponte a câmera do celular ou digite o código em <b>{location.host}</b></p>
-        </div>
-      </div>
+  {#if lobby}
+    <section aria-label="Como entrar">
+      {@render join()}
       <div class="plan">
         <h2>{mode.name}</h2>
         <p>{mode.text}</p>
         <p class="soft">{settingsLine(snap.settings, true)}</p>
         {#if lists.length}
           <ul class="lists">
-            {#each lists.slice(0, 5) as l (l.id + l.owner)}
+            {#each lists.slice(0, 4) as l (l.id + l.owner)}
               <li>{#if l.covers[0]}<img src={coverUrl(l.covers[0], 264)} alt="" />{/if}<span>{listName(l)}<small>de {nameOf(l.owner)}</small></span></li>
             {/each}
           </ul>
         {/if}
       </div>
-    {:else if end}
+    </section>
+    <aside>
+      <h2>{gathered.length ? `${gathered.filter((p) => p.ready).length} de ${gathered.length} prontos` : 'Quem vai jogar?'}</h2>
+      <ol class={['people', { tight: gathered.length > 6 }]}>
+        {#each gathered as p (p.n)}
+          <li class={{ off: !p.on }}><Who n={p.n} name={p.name} done={p.ready} off={p.away} /><b>{p.name}</b><small>{p.away ? 'volta já' : p.ready ? 'pronto' : 'escolhendo'}</small></li>
+        {:else}
+          <li>Ninguém entrou ainda.</li>
+        {/each}
+      </ol>
+    </aside>
+    <footer>{#if snap.until}<Countdown {game} {snap} text="Começa" />{/if}</footer>
+  {:else if end}
+    <section aria-label="Resultado">
       {#if !first}<h1>Placar final</h1>
-      {:else if mode.rule === 'coop'}<h1>{formatNum(first.score)} pts</h1><p>Pontuação do grupo</p>
+      {:else if mode.rule === 'coop'}<FitTitle text="{formatNum(first.score)} pontos" /><p class="lead">O que vocês fizeram juntos</p>
       {:else}
-        <FitTitle text={tie ? 'Empate' : `${first.name} venceu`} max={0.8} />
+        <FitTitle text={tie ? 'Empate' : `${first.name} venceu`} />
         {#if ranking.length > 1}
           <ol class="podium">
             {#each podium as p (p.n)}
@@ -204,113 +237,75 @@
           </ol>
         {/if}
       {/if}
+    </section>
+    <aside>
       {#if honours.length}
+        <h2>Destaques</h2>
         <ul class="honours">
-          {#each honours as h, i (h.title)}
-            <li style:--i={i}><Who n={h.n} name={nameOf(h.n)} /><span><b>{h.title}</b><small>{nameOf(h.n)} {h.text}</small></span></li>
+          {#each honours as h, n (h.title)}
+            <li class="enter" style:--after="{1.6 + n * 0.25}s"><Who n={h.n} name={nameOf(h.n)} /><span><b>{h.title}</b><small>{nameOf(h.n)} {h.text}</small></span></li>
           {/each}
         </ul>
       {/if}
-      {#if snap.history?.length}
-        <div class="played" aria-hidden="true">{#each snap.history.slice(-12) as h}<img src={coverUrl(h.song.cover, 120)} alt="" />{/each}</div>
-      {/if}
-    {:else if !round || snap.phase === 'load'}
-      <h2 class="story">{story}</h2>
-      <p class="soft">{(round?.i ?? snap.scene?.i ?? 0) ? 'A próxima já vem' : 'Preparem-se'}</p>
-    {:else if reveal}
+      {#if ranking.length > 3 || !honours.length}<h2>Placar</h2><Board {snap} />{/if}
+    </aside>
+    <footer><Countdown {game} {snap} text="Volta pra sala" /></footer>
+  {:else if !started}
+    <section class="whole" aria-label="Próxima rodada">
+      <Intro {game} {snap} round={i} until={i ? 0 : snap.quiz ? 0 : round && snap.phase === 'play' && startAt - game.now <= INTRO_MS + 500 ? startAt : snap.since ? snap.until : 0} note={i ? story : 'Preparem-se'} />
+    </section>
+  {:else if reveal}
+    <section class="told" aria-label="Resposta">
       {#if q?.answer}
-        {#if clue?.media}
-          <Scene media={clue.media} rest={q.answer.rest} alt={clue.text} />
-        {:else if q.answer.poster}
-          <img class="art" src={q.answer.poster.url} alt="" />
-        {/if}
-        {#if snap.settings.mode === 'geral'}<p class="soft">{q.prompt}</p>{/if}
-        <FitTitle text={q.options[q.answer.correct]!} max={0.6} />
-        {#if q.answer.explanation}<p>{q.answer.explanation}</p>{/if}
+        <div class={['answer', { wide: clue?.media, bare: snap.settings.mode === 'geral' }]}>
+          {#if clue?.media}<div class="frame"><div><Scene media={clue.media} rest={q.answer.rest} alt={clue.text} /></div></div>
+          {:else if q.answer.poster}<img class="art tall" src={q.answer.poster.url} alt="" />{/if}
+          <div class="title">
+            <FitTitle text={q.options[q.answer.correct]!} />
+            {#if snap.settings.mode === 'geral'}<p class="soft">{q.prompt}</p>{:else if !clue?.media}<p class="lead">{q.clues.map((c) => c.text).join('')}</p>{/if}
+            {#if q.answer.explanation}<p>{q.answer.explanation}</p>{/if}
+          </div>
+        </div>
       {:else if r?.answer}
         {const { song, second } = $derived(r.answer)}
         <div class="answer">
-          <div class="covers">
-            <img class="art" src={coverUrl(song.cover, 500)} alt="" />
-            {#if second}<img class="art" src={coverUrl(second.cover, 500)} alt="" />{/if}
-          </div>
-          <div>
-            {#if r.twist.ask === 'artist'}
-              <FitTitle text={song.artist} max={0.72} /><p>{song.title}</p>
-            {:else}
-              <FitTitle text={second ? song.title + ' + ' + second.title : song.title} max={0.72} />
-              <p>{song.artist}{second ? ' + ' + second.artist : ''}</p>
-            {/if}
+          <img class="art" src={coverUrl(song.cover, 500)} alt="" />
+          {#if second}<img class="art second" src={coverUrl(second.cover, 500)} alt="" />{/if}
+          <div class="title">
+            <FitTitle text={r.twist.ask === 'artist' ? song.artist : second ? `${song.title} + ${second.title}` : song.title} />
+            <p class="lead">{r.twist.ask === 'artist' ? song.title : song.artist}{second ? ` e ${second.artist}` : ''}</p>
             {#if snap.lists.length > 1 && !second && song.owners.length}<p class="soft">Da playlist de {formatList(song.owners.map(nameOf))}</p>{/if}
           </div>
         </div>
       {/if}
-      {#if remark}<p class="remark">{remark}</p>{/if}
-      {#if options.length}{@render votes()}{/if}
-      <div class="bar" role="presentation"><i {@attach along(game, DRAIN, game.clock(), until)}></i></div>
-    {:else if countdown > 0}
-      {#if round.i === 0}<p>Preparem-se</p>{/if}
-      {#key countdown}<h1 class="num beat">{countdown}</h1>{/key}
-    {:else}
-      <div class="question">
-        <h2>{q?.prompt ?? (r && twistLabel(r.twist))}{#if r?.curse}<small>{nameOf(r.curse.by)} sabotou essa</small>{/if}</h2>
-        <div class="clock"><strong class={['num', { late: left <= 5 }]}>{left}</strong>{#if worth}<small class="num">vale {formatNum(worth)}</small>{/if}</div>
+      {#if remark}<p class="lead enter" style:--after="0.4s">{remark}</p>{/if}
+      {#if options.length}<div class="enter" style:--after="0.4s">{@render choices()}</div>{/if}
+    </section>
+    <aside class="enter" style:--after="0.9s">
+      <h2>Placar</h2>
+      <Board {snap} detail={ranking.length <= 6} />
+      {#if ranking.length < 5}{@render join(true)}{/if}
+    </aside>
+    <footer><Countdown {game} {snap} text={isLast(snap) ? 'Resultado' : 'Próxima'} /></footer>
+  {:else}
+    <section class={['whole question', { picture: clue?.media, plain: !q && !r?.verses }]} aria-label="Pergunta">
+      <div>
+        <Clock {game} ask={q?.prompt ?? (r ? (r.curse ? `${nameOf(r.curse.by)} sabotou essa` : twistLabel(r.twist)) : '')} {startAt} {endsAt} worth={worth ? `vale ${formatNum(worth)}` : ''} steps={q ? 3 : 1} />
       </div>
-      <div class="bar" role="presentation"><i {@attach along(game, DRAIN, startAt, endsAt)}></i></div>
-      {#if clue?.media}
-        <Scene media={clue.media} alt={clue.text} />
-      {:else if q && snap.settings.mode === 'geral'}
-        <div class="verses">{#each q.clues.slice(1) as hint, i}<p><b>Dica {i + 1}</b> {hint.text}</p>{/each}</div>
-      {:else if q}
-        <div class="emojis">{q.clues.map((c) => c.text).join(' ')}</div>
-      {:else if r?.verses}
-        <div class="verses">{#each r.verses as line}<p dir="auto">{line}</p>{/each}</div>
-      {/if}
-      {#if options.length}{@render votes()}
-      {:else}<p>Escrevam a resposta no celular</p>{/if}
-    {/if}
-  </section>
-
-  <aside class={{ compact: players.length >= 7 }}>
-    <h2>
-      {#if lobby}{players.length ? `${players.filter((p) => p.ready).length} de ${players.length} prontos` : 'Na sala'}
-      {:else if snap.phase === 'play' && countdown <= 0}{answered} de {playing.length} responderam
-      {:else}{end ? 'Placar final' : 'Placar'}{/if}
-    </h2>
-    <ol>
-      {#each players as p, i (p.n)}
-        {const got = $derived(reveal ? result(p.n) : null)}
-        {const fallen = $derived(p.outAt !== null && p.outAt !== r?.i)}
-        <li class={{ off: !p.on || (fallen && !end) }} animate:flip={{ duration: 700 }}>
-          {#if !lobby}<em class="num">{i + 1}</em>{/if}
-          <Who n={p.n} name={p.name} done={lobby ? p.ready : snap.phase === 'play' && p.answered} off={p.away} />
-          <span>
-            {p.name}
-            {#if lobby}<small>{p.away ? 'volta já' : p.ready ? 'pronto' : 'escolhendo'}</small>
-            {:else if fallen}<small>{p.outAt === -1 ? 'entra na próxima' : 'fora'}</small>
-            {:else if got}
-              <small class={{ hit: got.hit, miss: !got.hit }}>{got.hit ? `acertou${got.ms ? ` em ${formatSeconds(got.ms)}` : ''}` : got.choices.length ? 'errou' : 'não respondeu'}</small>
-            {:else if mode.rule === 'lives'}<small>{p.lives} {p.lives === 1 ? 'vida' : 'vidas'}</small>
-            {:else if p.pot}<small>{formatNum(p.pot)} em risco</small>
-            {:else if p.streak > 1 && !end}<small class="hit">{p.streak} seguidas</small>{/if}
-          </span>
-          {#if !lobby}
-            {#if got?.gain && mode.rule !== 'bank'}<b class={['num gain', got.gain > 0 ? 'hit' : 'miss']}>{got.gain > 0 ? '+' : ''}{formatNum(got.gain)}</b>{/if}
-            <strong class="num">{formatNum(p.score)}</strong>
-            <i class="reach" style:transform="scaleX({Math.max(0, p.score) / top})"></i>
-          {/if}
-        </li>
-      {:else}
-        <li>Ninguém entrou ainda. Quem será o primeiro?</li>
-      {/each}
-    </ol>
-    {#if !lobby && players.length < 8}
-      <div class="late-join"><div class="qr" aria-hidden="true">{@html qr}</div><p>Chegou agora? <b>{code}</b> em {location.host}</p></div>
-    {/if}
-  </aside>
+      <div class="table">
+        {#if clue?.media}<div class="frame"><div><Scene media={clue.media} alt={clue.text} /></div></div>
+        {:else if q && snap.settings.mode === 'geral'}<Hints hints={q.clues.slice(1).map((c) => c.text)} />
+        {:else if q}<p class="emojis">{#each q.clues as c, n (n)}<span class="enter">{c.text}</span>{/each}</p>
+        {:else if r?.verses}<blockquote>{#each r.verses as line}<p dir="auto">{line}</p>{/each}</blockquote>{/if}
+        {#if options.length}{@render choices()}
+        {:else}<p class="lead">Escrevam a resposta no celular</p>{/if}
+      </div>
+    </section>
+    <footer><Crowd {snap} names={playing.length <= 6} /></footer>
+  {/if}
 
   <div class="said" aria-live="polite">
-    {#each said as m (m.id)}<p><Who n={m.n} name={m.name} /><span><b>{m.name}</b> {m.text}</span></p>{/each}
+    {#each said as m (m.id)}<p class="enter"><Who n={m.n} name={m.name} /><span><b>{m.name}</b> {m.text}</span></p>{/each}
   </div>
   <div class="flying" aria-hidden="true">
     {#each flying as f (f.id)}<span style:left="{f.x}%">{f.text}<small>{f.name}</small></span>{/each}
@@ -318,148 +313,453 @@
 </main>
 
 <style>
+  /* Every size here is in rem, and on this screen a rem follows the size of the TV. See docs/design.md. */
   main {
     position: relative;
-    min-height: 100svh;
-    padding: 3svh 3.6vw;
     display: grid;
-    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-    grid-template-rows: auto 1fr;
-    gap: 2svh 3.6vw;
-    font-size: clamp(1rem, min(1.9vw, 3.4svh), 3rem);
-    line-height: 1.18;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    gap: var(--space-3) var(--space-6);
+    height: 100svh;
+    padding: 1.25rem var(--pad);
+    overflow: hidden;
+    font-size: var(--type-body);
+    line-height: 1.25;
   }
-  header, header strong, button, .question, .covers, .join, .honours li, .lists li {
+  .split {
+    grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  }
+  header,
+  footer,
+  .whole {
+    grid-column: 1 / -1;
+  }
+  header {
     display: flex;
     align-items: center;
-    gap: .6em;
+    gap: var(--space-4);
+    min-height: 2.25rem;
+    font-size: var(--type-support);
   }
-  header, .question { justify-content: space-between; width: 100% }
-  header {
-    flex-wrap: wrap;
-    grid-column: 1 / -1;
-    border-bottom: 1px solid var(--line);
-    padding-bottom: 1.6svh;
-    font-size: .8em;
+  header > span,
+  small,
+  .soft {
+    color: var(--soft);
   }
-  header span, button, small, .soft { color: var(--soft) }
-  header .btn.main { color: var(--ink) }
-  button { min-height: 44px; white-space: nowrap }
-  section {
-    container-type: inline-size;
-    display: grid;
-    grid-template-columns: 100%;
-    align-content: center;
-    justify-items: center;
-    gap: 2.2svh;
-    text-align: center;
+  .tools,
+  .quiet {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .tools {
+    margin-left: auto;
+  }
+  .tools .btn {
+    min-height: 2.25rem;
+    padding: 0 var(--space-4);
+    font-size: var(--type-support);
+  }
+  .quiet {
+    opacity: 0;
+    transition: opacity var(--quick);
+  }
+  .quiet:is(.shown, :focus-within) {
+    opacity: 1;
+  }
+  /* One place for what happens next, whatever the phase. It keeps its height when there is nothing to say. */
+  footer {
+    display: flex;
+    align-items: center;
+    min-height: 2.25rem;
+  }
+  footer > :global(*) {
+    flex: 1;
+  }
+  section,
+  aside {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: var(--space-4);
+    min-width: 0;
+    min-height: 0;
     overflow-wrap: anywhere;
+  }
+  aside {
+    /* Twelve people fit, which is as many as a room takes. */
+    --row: 1.8125rem;
+    gap: var(--space-2);
+  }
+  small {
+    display: block;
+    font-size: var(--type-note);
+    font-weight: var(--w-text);
+  }
+  .lead {
+    font-size: var(--type-lead);
+    font-weight: var(--w-strong);
+    line-height: 1.2;
+  }
+
+  .join {
+    display: flex;
+    align-items: center;
+    gap: var(--space-5);
+  }
+  .join h1 {
+    font-size: 5.25rem; /* design: four wide letters have to fit beside the QR code */
+    white-space: nowrap;
+    font-weight: var(--w-black);
+    line-height: 0.95;
+  }
+  .qr {
+    flex: none;
+    width: 10.5rem;
+    padding: var(--space-1);
+    border-radius: var(--r-s);
+    background: var(--text);
+  }
+  .qr :global(svg) {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  .small {
+    gap: var(--space-3);
+    margin-top: var(--space-3);
+    color: var(--soft);
+    font-size: var(--type-support);
+  }
+  .small .qr {
+    width: 4rem;
+  }
+  .plan {
+    display: grid;
+    gap: var(--space-2);
+  }
+  .lists {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--space-2) var(--space-4);
+    margin-top: var(--space-2);
+  }
+  .lists li,
+  .honours li,
+  .people li {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-width: 0;
+  }
+  .lists img {
+    width: 2.75rem;
+    height: 2.75rem;
+    border-radius: var(--r-s);
+  }
+  .lists span {
+    min-width: 0;
+    font-size: var(--type-support);
+    font-weight: var(--w-strong);
+  }
+  .people li {
+    min-height: 3.25rem;
+  }
+  .people b {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tight.people li {
+    min-height: var(--row);
+  }
+  .tight :global(.who) {
+    font-size: 0.75rem; /* design: the size of an avatar, so that twelve rows fit */
+  }
+  .off {
+    opacity: 0.55;
+  }
+
+  .question {
+    justify-content: center;
+    gap: var(--space-2);
+    --choice: 3.75rem;
+  }
+  .plain {
+    --choice: 6rem;
+  }
+  .plain :global(.option b) {
+    font-size: var(--type-lead);
+  }
+  .table {
+    display: grid;
+    gap: var(--space-4);
+    min-height: 0;
+  }
+  /* The picture and the answers side by side: both get to be big. */
+  .picture .table {
+    flex: 1;
+    grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    align-items: center;
+    gap: var(--space-5);
+  }
+  /* The picture grows until it meets either side of the place it has, and never past it. */
+  .frame {
+    container-type: size;
+    display: grid;
+    align-items: center;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+  }
+  .frame > div {
+    width: min(100cqw, 100cqh * 16 / 9);
+    border-radius: var(--r-m);
+    overflow: hidden;
+  }
+  .emojis {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0 0.3em;
+    min-height: 1.2em;
+    font-size: 5rem; /* design: emojis are the picture here, seven in a line */
+    line-height: 1.2;
+  }
+  blockquote {
+    margin: 0;
+    font-size: var(--type-lead);
+    font-weight: var(--w-strong);
+    line-height: 1.35;
+    text-align: center;
     text-wrap: balance;
   }
-  h1 { font-size: min(10vw, 17svh); line-height: 1; font-weight: 880; letter-spacing: -.02em }
-  h2 { font-size: 1.18em }
-  small { display: block; font-size: .8em; font-weight: 500 }
 
-  .join { gap: 1.2em; text-align: left }
-  .qr { flex: none; width: min(34svh, 30cqi); padding: 8px; background: white; border-radius: 5% }
-  .qr :global(svg) { display: block; width: 100%; height: auto }
-  .plan { width: 100%; padding-top: 3svh; margin-top: 1svh; border-top: 1px solid var(--line) }
-  .plan p { margin-top: .4em }
-  .lists { display: flex; flex-wrap: wrap; justify-content: center; gap: 1.4svh 1.4em; margin-top: 2.4svh; text-align: left; font-size: .8em }
-  .lists img { width: 3em; height: 3em; border-radius: .4em }
-
-  .story { max-width: 22ch; font-size: 2.1em; font-weight: 800; line-height: 1.1; letter-spacing: -.02em }
-  .beat { font-size: 34svh; animation: beat .8s var(--ease) both }
-  @keyframes beat { from { transform: scale(1.35); opacity: 0 } }
-
-  .question { text-align: left }
-  .question h2 { font-size: 1.5em }
-  .clock { display: flex; align-items: baseline; gap: .6em }
-  .clock strong { font-size: 2.9em; line-height: .9; font-weight: 850; letter-spacing: -.03em }
-  .late { color: var(--wrong) }
-  .bar { width: 100%; height: max(6px, .9svh); border-radius: 99px; background: rgb(255 255 255 / .2); overflow: hidden }
-  .bar i { display: block; height: 100%; border-radius: inherit; background: #fff; transform-origin: left }
-  .emojis { font-size: min(7cqi, 11svh) }
-  .verses { font-size: 1.25em; font-weight: 650 }
-
-  .options { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.3svh }
-  .options li {
+  .told {
+    --choice: 2.75rem;
+  }
+  .told :global(.options) {
+    gap: var(--space-2);
+  }
+  /* By now they have all been read: one line each. */
+  .told :global(.option b) {
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+  }
+  .told :global(.option.art) {
+    max-width: 7rem;
+  }
+  .voters {
+    display: flex;
+    flex: none;
+    justify-content: flex-end;
+    max-width: 55%;
+    font-size: 0.6875rem; /* design: the size of an avatar */
+  }
+  .voters > :global(* + *) {
+    margin-left: -0.375rem;
+  }
+  :global(.option.art) .voters {
+    position: absolute;
+    right: var(--space-1);
+    bottom: var(--space-1);
+    max-width: none;
+  }
+  .answer {
     display: flex;
     align-items: center;
-    gap: .7em;
-    min-height: 3.6em;
-    padding: .6em .8em;
-    border-radius: .7em;
-    background: rgb(16 14 20 / .46);
-    font-weight: 700;
-    text-align: left;
-    transition: opacity .4s, background-color .4s;
+    gap: var(--space-5);
   }
-  .options li > b { flex: none; min-width: 1.2em; color: var(--soft); text-align: center }
-  .options li > span { flex: 1; min-width: 0 }
-  .options .right { background: #fff; color: var(--ink) }
-  .options .right > b, .options .right small { color: inherit }
-  .options .wrong { opacity: .62 }
-  .options img { width: min(18svh, 14cqi); border-radius: .35em }
-  .artwork { grid-template-columns: repeat(4, minmax(0, 1fr)) }
-  .artwork li { flex-wrap: wrap; justify-content: center }
-  .voters { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .25em; font-size: .72em; animation: beat .6s .25s var(--ease) both }
+  /* The picture takes what the title and the answers leave. */
+  .wide {
+    flex: 1;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-3);
+    min-height: 0;
+  }
+  .wide .frame {
+    flex: 1;
+    height: auto;
+  }
+  .wide .title {
+    --type-hero: 2.5rem;
+    flex: none;
+  }
+  .bare .title {
+    --type-hero: 4rem;
+  }
+  .title {
+    container-type: inline-size;
+    display: grid;
+    flex: 1;
+    gap: var(--space-2);
+    width: 100%;
+    min-width: 0;
+  }
+  .art {
+    flex: none;
+    width: 13rem;
+    height: 13rem;
+    border-radius: var(--r-m);
+    object-fit: cover;
+    box-shadow: var(--shadow-float);
+    animation: land var(--show) var(--ease) both;
+  }
+  .tall {
+    width: 9.5rem;
+    height: 14rem;
+  }
+  /* Six answers leave less for the cover. */
+  .told:has(:global(.many)) .art {
+    width: 9rem;
+    height: 9rem;
+  }
+  .second {
+    margin-left: -9rem;
+  }
+  @keyframes land {
+    from {
+      opacity: 0;
+      transform: scale(0.85);
+    }
+  }
 
-  .answer { display: flex; align-items: center; gap: 1.4em; width: 100%; text-align: left }
-  .answer > div:last-child { container-type: inline-size; flex: 1; min-width: 0 }
-  .answer p { margin-top: .4em }
-  .art { height: 30svh; max-width: 30cqi; object-fit: contain; border-radius: 12px; animation: beat .7s var(--ease) both }
-  .remark { font-size: 1.1em; font-weight: 700 }
+  section[aria-label='Resultado'] {
+    --type-hero: 4.5rem;
+    container-type: inline-size;
+  }
+  .podium {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 11rem);
+    align-items: end;
+    gap: var(--space-2);
+  }
+  .podium li {
+    display: grid;
+    justify-items: center;
+    gap: var(--space-1);
+    min-width: 0;
+  }
+  .podium strong {
+    max-width: 100%;
+    overflow: hidden;
+    font-weight: var(--w-bold);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .podium span {
+    color: var(--soft);
+  }
+  .podium div {
+    display: grid;
+    place-items: start center;
+    width: 100%;
+    padding-top: var(--space-2);
+    border-radius: var(--r-m) var(--r-m) 0 0;
+    background: var(--lift);
+    font-size: var(--type-gain);
+    transform-origin: bottom;
+    animation: grow 0.9s var(--ease) both;
+  }
+  .podium .p0 div {
+    height: 9rem;
+    background: var(--text);
+    color: var(--ink);
+    animation-delay: 1s;
+  }
+  .podium .p1 div {
+    height: 6rem;
+    animation-delay: 0.5s;
+  }
+  .podium .p2 div {
+    height: 4rem;
+  }
+  @keyframes grow {
+    from {
+      transform: scaleY(0);
+    }
+  }
+  .honours {
+    display: grid;
+    gap: var(--space-3);
+    margin-bottom: var(--space-3);
+  }
 
-  .podium { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 11em); align-items: end; justify-content: center; gap: .6em; width: 100% }
-  .podium li { display: grid; justify-items: center; gap: .3em; min-width: 0 }
-  .podium strong { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-  .podium span { color: var(--soft) }
-  .podium div { display: grid; place-items: start center; width: 100%; padding-top: .3em; border-radius: .6em .6em 0 0; background: var(--fill-up); font-size: 1.6em; transform-origin: bottom; animation: grow .9s var(--ease) both }
-  .podium .p0 div { height: 20svh; background: #fff; color: var(--ink); animation-delay: 1.1s }
-  .podium .p1 div { height: 13svh; animation-delay: .6s }
-  .podium .p2 div { height: 8svh; animation-delay: .1s }
-  @keyframes grow { from { transform: scaleY(0) } }
-  .honours { display: grid; grid-template-columns: 1fr 1fr; gap: 1.4svh 1.6em; text-align: left; font-size: .85em }
-  .honours li { animation: beat .6s calc(1.7s + var(--i) * .25s) var(--ease) both }
-  .played { display: flex; justify-content: center; gap: .4em; width: 100% }
-  .played img { width: min(7svh, 7cqi); border-radius: .3em }
-
-  aside { display: flex; flex-direction: column; justify-content: center; min-width: 0 }
-  aside h2 { margin-bottom: 1svh }
-  aside li { position: relative; display: flex; align-items: center; gap: .6em; padding: .5em 0; border-top: 1px solid var(--line) }
-  aside li > span:not(:global(.who)) { flex: 1; min-width: 0; font-weight: 650 }
-  aside li > span:not(:global(.who)), aside small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-  aside li > :global(.who) { font-size: .8em }
-  aside em { min-width: 1.2em; color: var(--soft); font-style: normal; font-weight: 700 }
-  /* How far each one is from the leader, drawn on the line that divides them. */
-  .reach { position: absolute; inset: auto 0 -1px; height: 3px; background: #fff; transform-origin: left; transition: transform .9s var(--ease) }
-  .gain { animation: beat .6s var(--ease) both }
-  .off { opacity: .5 }
-  .compact { font-size: max(14px, 2.5svh) }
-  .compact li { padding: .28em 0 }
-  .hit { color: var(--right) }
-  .miss { color: var(--wrong) }
-  .late-join { display: flex; align-items: center; gap: .8em; margin-top: 2.4svh; color: var(--soft); font-size: .8em }
-  .late-join .qr { width: 11svh }
-
-  .said { position: absolute; left: 3.6vw; bottom: 3svh; z-index: 2; display: grid; gap: .5em; max-width: 50vw; font-size: .85em; pointer-events: none }
-  .said p { display: flex; align-items: center; gap: .6em; width: fit-content; padding: .4em .9em .4em .4em; border-radius: 1.6em; background: rgb(16 14 20 / .88); animation: beat .4s var(--ease) both }
-  .flying { position: absolute; inset: 0; z-index: 3; overflow: hidden; pointer-events: none }
-  .flying span { position: absolute; bottom: 0; font-size: 11svh; line-height: 1; text-align: center; animation: fly 4.1s linear both }
-  .flying small { margin-top: .3em; color: #fff; font-size: 2.6svh; font-weight: 700 }
+  .said {
+    position: absolute;
+    right: var(--pad);
+    bottom: 4rem;
+    z-index: var(--z-float);
+    display: grid;
+    justify-items: end;
+    gap: var(--space-2);
+    max-width: 26rem;
+    font-size: var(--type-support);
+    pointer-events: none;
+  }
+  .said p {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-4) var(--space-1) var(--space-1);
+    border-radius: var(--r-l);
+    background: var(--veil);
+  }
+  .flying {
+    position: absolute;
+    inset: 0;
+    z-index: var(--z-float);
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .flying span {
+    position: absolute;
+    bottom: 0;
+    font-size: var(--type-clock);
+    line-height: 1;
+    text-align: center;
+    animation: fly 4.1s linear both;
+  }
+  .flying small {
+    margin-top: 0.3em;
+    color: var(--text);
+    font-weight: var(--w-bold);
+  }
   @keyframes fly {
-    from { transform: translateY(100%) scale(.6); opacity: 0 }
-    12% { transform: translateY(-12svh) scale(1); opacity: 1 }
-    75% { opacity: 1 }
-    to { transform: translateY(-88svh) scale(1); opacity: 0 }
+    from {
+      opacity: 0;
+      transform: translateY(100%) scale(0.6);
+    }
+    12% {
+      opacity: 1;
+      transform: translateY(-12svh) scale(1);
+    }
+    75% {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+      transform: translateY(-88svh) scale(1);
+    }
   }
+
+  /* A screen on its side, or standing: one thing under the other. */
   @media (max-aspect-ratio: 1/1) {
-    main { grid-template-columns: 100%; grid-template-rows: auto 1fr auto; gap: 4svh }
-    header strong { white-space: nowrap }
-    .art { max-width: 42vw; height: 22svh }
-    .artwork { grid-template-columns: 1fr 1fr }
-    .join { flex-direction: column; text-align: center }
-    .compact { font-size: 1rem }
+    main {
+      height: auto;
+      min-height: 100svh;
+    }
+    .split {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto 1fr auto auto;
+    }
+    .picture .table {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 </style>

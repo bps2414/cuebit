@@ -21,12 +21,13 @@
 </script>
 
 <script lang="ts">
+  /** `size` is in pixels at the usual text size; a TV scales it along with everything else. */
   let { name, size = 22, fill = false }: { name: IconName; size?: number; fill?: boolean } = $props()
 </script>
 
 <svg
-  width={size}
-  height={size}
+  width="{size / 16}rem"
+  height="{size / 16}rem"
   viewBox="0 0 24 24"
   fill={fill ? 'currentColor' : 'none'}
   stroke="currentColor"

@@ -1,16 +1,103 @@
+/* What each of these is for, and when to use it: docs/design.md. */
 :root {
+  /* Colour. The background carries the colour of the category; what sits on it is white or ink. */
   --ink: #100e14;
   --text: #fff;
   --soft: rgb(255 255 255 / 0.76);
   --line: rgb(255 255 255 / 0.18);
-  --fill: rgb(255 255 255 / 0.1);
-  --fill-up: rgb(255 255 255 / 0.17);
   --right: #93f2ae;
   --wrong: #ff9c8c;
-  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* Surfaces: sunk into the background, raised from it, and on top of everything. */
+  --well: rgb(16 14 20 / 0.5);
+  --well-on: rgb(16 14 20 / 0.75);
+  --lift: rgb(255 255 255 / 0.13);
+  --lift-on: rgb(255 255 255 / 0.25);
+  --panel: #1c1922;
+  /* Keeps what scrolls behind a fixed bar, or an open panel, from being read. */
+  --veil: rgb(16 14 20 / 0.96);
+  --scrim: rgb(16 14 20 / 0.66);
+
+  /* Text */
+  --type-note: 0.8125rem;
+  --type-support: 0.9375rem;
+  --type-body: 1.0625rem;
+  --type-lead: 1.3125rem;
+  --type-ask: 1.5rem;
+  --type-gain: 2rem;
+  --type-clock: 2.75rem;
+  --type-hero: 6rem;
+  --w-text: 450;
+  --w-strong: 650;
+  --w-bold: 750;
+  --w-black: 850;
+
+  /* Space */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2.5rem;
   --pad: clamp(20px, 5vw, 48px);
+  /* The least a thumb, or a remote, needs. */
+  --touch: 2.75rem;
+
+  /* Corners: pictures and small things, what is pressed, what holds others, pills. */
+  --r-s: 0.625rem;
+  --r-m: 1.125rem;
+  --r-l: 1.5rem;
+  --r-full: 99rem;
+
+  /* Shadows: words over pictures, and what floats. */
+  --shadow-text: 0 0.0625rem 0.875rem rgb(16 14 20 / 0.6);
+  --shadow-float: 0 0.75rem 2rem -0.5rem rgb(0 0 0 / 0.7);
+
+  /* Movement */
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --quick: 0.18s;
+  --show: 0.6s;
+
+  /* Layers */
+  --z-under: -1;
+  --z-bar: 2;
+  --z-float: 7;
+  --z-panel: 8;
+  --z-notice: 9;
+
+  /* Names from before the tokens above, for the screens still to be moved over. */
+  --fill: rgb(255 255 255 / 0.1);
+  --fill-up: rgb(255 255 255 / 0.17);
+
   color-scheme: dark;
   accent-color: #fff;
+}
+/* The same roles, with more room. */
+@media (min-width: 1024px) {
+  :root {
+    --type-lead: 1.375rem;
+    --type-ask: 2.5rem;
+    --type-gain: 2.5rem;
+    --type-clock: 5rem;
+  }
+}
+/* On a TV one rem is 1/60 of the width, or 1/34 of the height: the whole screen is drawn as 960 by 540 and scaled. */
+:root[data-screen='tv'] {
+  font-size: clamp(12px, min(1.667vw, 2.963svh), 64px); /* design: this is the scale itself */
+  --type-note: 0.875rem;
+  --type-support: 1rem;
+  --type-body: 1.1875rem;
+  --type-lead: 1.5rem;
+  --type-ask: 2.5rem;
+  --type-gain: 2rem;
+  --type-clock: 4.75rem;
+  --type-hero: 7rem;
+  --pad: 2rem;
+}
+@media (max-aspect-ratio: 1/1) {
+  :root[data-screen='tv'] {
+    font-size: clamp(12px, min(2.9vw, 1.9svh), 64px); /* design: this is the scale itself */
+  }
 }
 *,
 *::before,
@@ -31,7 +118,7 @@ body {
   margin: 0;
   min-height: 100svh;
   color: var(--text);
-  font: 450 1rem/1.45 'Archivo Variable', system-ui, sans-serif;
+  font: var(--w-text) 1rem/1.45 'Archivo Variable', system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
 }
@@ -46,8 +133,8 @@ ol {
   list-style: none;
 }
 h2 {
-  font-size: 1.375rem;
-  font-weight: 750;
+  font-size: var(--type-lead);
+  font-weight: var(--w-bold);
   line-height: 1.15;
   letter-spacing: -0.015em;
 }
@@ -78,12 +165,12 @@ img {
   display: block;
 }
 ::selection {
-  background: #fff;
+  background: var(--text);
   color: var(--ink);
 }
 :focus-visible {
-  outline: 2.5px solid #fff;
-  outline-offset: 3px;
+  outline: 0.1875rem solid var(--text);
+  outline-offset: 0.1875rem;
 }
 
 .btn {
@@ -91,23 +178,23 @@ img {
   align-items: center;
   justify-content: center;
   gap: 0.55em;
-  min-height: 54px;
+  min-height: 3.375rem;
   padding: 0 1.5em;
-  border-radius: 27px;
-  background: var(--fill-up);
-  font-weight: 700;
-  font-size: 1.0625rem;
+  border-radius: var(--r-full);
+  background: var(--lift);
+  font-weight: var(--w-bold);
+  font-size: var(--type-body);
   white-space: nowrap;
   transition:
-    transform 0.25s var(--ease),
-    background-color 0.2s,
-    opacity 0.2s;
+    transform var(--quick) var(--ease),
+    background-color var(--quick),
+    opacity var(--quick);
 }
 .btn:active:not(:disabled) {
   transform: scale(0.97);
 }
 .btn.main {
-  background: #fff;
+  background: var(--text);
   color: var(--ink);
 }
 .btn:disabled {
@@ -117,72 +204,71 @@ img {
   display: grid;
   place-items: center;
   flex: none;
-  width: 48px;
-  height: 48px;
+  width: 3rem;
+  height: 3rem;
   border-radius: 50%;
 }
 /* On a touch screen the last thing tapped would stay lit. */
 @media (hover: hover) {
   .btn:hover:not(:disabled) {
-    background: rgb(255 255 255 / 0.25);
+    background: var(--lift-on);
   }
   .btn.main:hover:not(:disabled) {
-    background: #e9e6ee;
+    background: color-mix(in srgb, var(--text) 90%, var(--ink));
   }
   .icon-btn:hover {
-    background: var(--fill-up);
+    background: var(--lift);
   }
 }
 .icon-btn:active {
-  background: rgb(255 255 255 / 0.25);
+  background: var(--lift-on);
 }
 .field {
   display: flex;
-  gap: 6px;
-  padding: 5px;
-  border-radius: 27px;
-  background: rgb(0 0 0 / 0.32);
+  gap: 0.375rem;
+  padding: 0.3125rem;
+  border-radius: var(--r-full);
+  background: var(--well);
   border: 1px solid var(--line);
-  transition: border-color 0.2s;
+  transition: border-color var(--quick);
 }
 .field:focus-within {
-  border-color: #fff;
+  border-color: var(--text);
 }
 .field input {
   flex: 1;
   min-width: 0;
-  height: 44px;
-  padding: 0 6px 0 16px;
+  height: var(--touch);
+  padding: 0 0.375rem 0 1rem;
   border: 0;
   outline: 0;
   background: none;
   /* 16px or more keeps iOS from zooming in */
-  font-size: 1.0625rem;
-  caret-color: #fff;
+  font-size: var(--type-body);
+  caret-color: var(--text);
 }
 .field input::placeholder {
-  color: rgb(255 255 255 / 0.7);
+  color: var(--soft);
   opacity: 1;
 }
 .field .btn {
-  min-height: 44px;
+  min-height: var(--touch);
   padding: 0 1.2em;
-  font-size: 1rem;
 }
 /* A line that opens something: what it is, how it stands now, and the way in. */
 .row-btn {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: var(--space-3);
   width: 100%;
-  min-height: 68px;
-  padding: 12px 14px 12px 18px;
-  border-radius: 20px;
-  background: rgb(0 0 0 / 0.3);
-  transition: background-color 0.15s;
+  min-height: 4.25rem;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--r-m);
+  background: var(--well);
+  transition: background-color var(--quick);
 }
 .row-btn:active {
-  background: rgb(0 0 0 / 0.5);
+  background: var(--well-on);
 }
 .row-btn > span {
   flex: 1;
@@ -194,12 +280,22 @@ img {
   line-height: 1.3;
 }
 .row-btn b {
-  font-size: 1.0625rem;
-  font-weight: 700;
+  font-size: var(--type-body);
+  font-weight: var(--w-bold);
 }
 .row-btn small {
   color: var(--soft);
-  font-size: 0.9375rem;
+  font-size: var(--type-support);
+}
+/* Comes in once, when something new is on screen. --after puts the pieces of one moment in order. */
+.enter {
+  animation: enter var(--show) var(--after, 0s) var(--ease) both;
+}
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(0.75rem);
+  }
 }
 .num {
   font-variant-numeric: tabular-nums;
@@ -217,6 +313,7 @@ img {
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
     transition-duration: 0.01ms !important;
   }
 }

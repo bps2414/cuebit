@@ -9,6 +9,12 @@
   const code = $derived(room?.[2]?.toUpperCase())
   const tv = $derived(room?.[1]?.toLowerCase() === 'tv')
 
+  // A TV is read from the sofa: src/app.css scales everything by this.
+  $effect.pre(() => {
+    if (tv) document.documentElement.dataset.screen = 'tv'
+    else delete document.documentElement.dataset.screen
+  })
+
   let RoomComp = $state.raw<typeof RoomType | null>(null)
   let loadingRoom: Promise<typeof RoomType> | null = null
   function ensureRoom() {

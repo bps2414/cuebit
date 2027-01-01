@@ -55,19 +55,24 @@
 </div>
 
 <style>
+  /* As wide as the place it is given, always whole: a cropped picture could hide the one thing that tells. */
   .scene {
-    width: 100%;
-    max-width: calc(min(44svh, 420px) * 16 / 9);
-    aspect-ratio: 16 / 9;
     display: grid;
     place-items: center;
+    width: 100%;
+    aspect-ratio: 16 / 9;
     overflow: hidden;
-    border-radius: 15px;
-    background: #000;
+    background: var(--ink);
   }
-  video, img { width: 100%; height: 100%; min-height: 0; object-fit: contain }
-  p { color: var(--soft); padding: 16px }
-  @media (max-width: 540px) {
-    .scene { max-width: calc(34svh * 16 / 9) }
+  video,
+  img {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    object-fit: contain;
+  }
+  p {
+    padding: var(--space-4);
+    color: var(--soft);
   }
 </style>

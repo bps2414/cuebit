@@ -11,14 +11,13 @@
   import Icon from '../lib/Icon.svelte'
   import Sheet from '../lib/Sheet.svelte'
   import { loadName, loadRoom, saveName, saveRoom } from '../lib/store.ts'
-  import { roundHue } from '../lib/hue.ts'
+  import { stageHue } from '../lib/hue.ts'
   import type EndType from './End.svelte'
   import type LobbyType from './Lobby.svelte'
   import Round from './Round.svelte'
   import Quiz from './Quiz.svelte'
   import type TVType from './TV.svelte'
-  import { isQuiz, MODES } from '../../shared/modes.ts'
-  import { topicOf } from '../lib/topics.ts'
+  import { isQuiz } from '../../shared/modes.ts'
 
   let { code, tv, entered, go }: { code: string; tv: boolean; entered: boolean; go: (to: string, joined?: boolean) => void } = $props()
 
@@ -50,9 +49,9 @@
   )
 
   // Each phase is its own screen, so it opens from the top.
-  const screen = $derived(!snap ? 'gate' : snap.quiz ? `quiz ${snap.quiz.i}` : snap.round ? `round ${snap.round.i}` : review ? 'review' : snap.phase)
-  const inlineChat = $derived(desktop.current && !review && !!snap && !snap.solo && (snap.phase === 'lobby' || !!snap.round))
-  const showFab = $derived(!tv && !!game && !!snap && !snap.solo && !inlineChat && (desktop.current || snap.phase === 'end' || review || (!snap.round && snap.phase !== 'lobby')))
+  const screen = $derived(!snap ? 'gate' : review ? 'review' : `${snap.phase} ${(snap.round ?? snap.quiz)?.i ?? ''}`)
+  const inlineChat = $derived(desktop.current && !review && !!snap && !snap.solo && snap.phase !== 'end')
+  const showFab = $derived(!tv && !!game && !!snap && !snap.solo && !inlineChat && (snap.phase === 'end' || review))
   $effect(() => {
     void screen
     scrollTo(0, 0)
@@ -68,6 +67,16 @@
     if (!snap.solo && !inlineChat && game?.chatOpen && !ChatComp) {
       chatJob ??= import('../lib/Chat.svelte').then((m) => (ChatComp = m.default))
     }
+  })
+
+  // The room goes back to the lobby by itself, or because someone asked. Whoever is still reading the result keeps it.
+  let was = ''
+  $effect.pre(() => {
+    const phase = snap?.phase ?? ''
+    if (phase === was) return
+    if (was === 'end' && phase === 'lobby' && !tv && !snap?.solo && !game?.called) review = true
+    else if (phase !== 'lobby') review = false
+    was = phase
   })
 
   function roomKeys(e: KeyboardEvent) {
@@ -125,7 +134,7 @@
 
 <svelte:window onkeydown={roomKeys} onpointerup={guard} onpopstate={back} />
 
-<Backdrop {cover} hue={snap && isQuiz(snap.settings.mode) ? topicOf(snap.settings.mode).hue : roundHue(snap?.round?.i ?? 0)} />
+<Backdrop {cover} hue={snap ? stageHue(snap.settings.mode, (snap.round ?? snap.quiz ?? snap.scene)?.i ?? 0) : undefined} />
 
 {#if missing}
   <main class="gate">
@@ -179,29 +188,21 @@
     {#if LobbyComp}<LobbyComp {game} {snap} {go} onreview={game.lastEnd ? () => (review = true) : undefined} />{/if}
   {:else if snap.phase === 'end'}
     {#if EndComp}<EndComp {game} {snap} {go} />{/if}
-  {:else if snap.quiz}
-    {#key snap.quiz.i}<Quiz {game} {snap} {go} />{/key}
-  {:else if snap.round}
-    <Round {game} {snap} />
-  {:else}
+  {:else if game.failed}
     <main class="gate">
-      {#if game.failed}
-        <h1>Não deu pra começar</h1>
-        <p>{game.failed}</p>
-        <button
-          class="btn main"
-          onclick={() => {
-            game?.act({ t: 'again' })
-            if (game) game.failed = ''
-          }}>Tentar de novo</button
-        >
-      {:else if isQuiz(snap.settings.mode)}
-        <h1>{MODES[snap.settings.mode].name}</h1>
-        <p aria-live="polite">{MODES[snap.settings.mode].text}</p>
-      {:else}<p aria-live="polite">{snap.settings.mode === 'letras' ? 'Buscando as letras da playlist…' : snap.phase === 'load' ? 'Buscando o trecho…' : 'Sorteando as músicas…'}</p>{/if}
+      <h1>Não deu pra começar</h1>
+      <p>{game.failed}</p>
+      <button
+        class="btn main"
+        onclick={() => {
+          game?.act({ t: 'again' })
+          if (game) game.failed = ''
+        }}>Tentar de novo</button
+      >
       <button class="btn" onclick={() => go('/')}>Voltar ao início</button>
     </main>
-  {/if}
+  {:else if isQuiz(snap.settings.mode)}<Quiz {game} {snap} />
+  {:else}<Round {game} {snap} />{/if}
   {#if !snap.solo && !game.chatVisible && game.chatPeek}
     <button
       class="peek"
