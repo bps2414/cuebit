@@ -5,7 +5,7 @@ export interface Media {
 }
 
 export interface Clue {
-  /** What the picture is, or the emojis this clue adds when there is no picture. */
+  /** What the picture is. Without one, the emojis or the hint this clue adds; empty when the prompt is all there is so far. */
   text: string
   media?: Media
 }
@@ -19,7 +19,7 @@ export interface Rest {
 
 export interface Question {
   prompt: string
-  /** Exactly 3, one every 5 seconds. */
+  /** Exactly 3, one every `stepOf(mode)` seconds. */
   clues: Clue[]
   options: string[]
   correct: number
@@ -45,7 +45,7 @@ export interface QuizView extends Pick<Question, 'prompt' | 'clues' | 'options'>
   /** What a right answer is worth now. */
   value: number
   mine?: number
-  answer?: Pick<Question, 'correct' | 'explanation'> & { rest?: Rest; poster?: Media; results: Record<number, Result>; until: number }
+  answer?: Pick<Question, 'correct' | 'explanation'> & { rest?: Rest; poster?: Media; /** For this device to remember what it has seen. */ id?: string; results: Record<number, Result>; until: number }
 }
 
 export interface QuizReview {

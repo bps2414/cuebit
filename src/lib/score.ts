@@ -3,9 +3,9 @@
  * so there is nothing to download and nothing to license. Each piece is rendered once into a buffer:
  * after that, a weak phone only has to play it back.
  */
-export type Piece = 'lobby' | 'right' | 'wrong' | 'end' | `round${number}`
+export type Piece = 'lobby' | 'right' | 'wrong' | 'end' | `round${number}` | `long${number}`
 
-/** 96 beats a minute: each clue lasts exactly two bars, and the whole round six. */
+/** 96 beats a minute: each clue lasts exactly two bars, or three in the long rounds. */
 const BEAT = 0.625
 const STEP = BEAT / 4
 const BAR = BEAT * 4
@@ -18,7 +18,7 @@ const HARMONIC = [0, 2, 3, 5, 7, 8, 11]
 interface Theme {
   root: number
   scale: number[]
-  /** How far each of the six bars moves along the scale. The last one is always the tense fifth. */
+  /** Two per clue: how far each bar moves along the scale. The last one is always the tense fifth. */
   path: number[]
   /** Two bars each, one character per sixteenth: a degree of the scale, `z` `y` `x` going below it. */
   bass: [string, string]
@@ -221,13 +221,15 @@ function near(note: number) {
   return note
 }
 
-/** Fifteen seconds that grow with the clues: bass and snaps, then drums and chords, then a tune and a clock. */
-function round(b: Band, theme: Theme) {
+/** Three clues of `per` bars that grow along the way: bass and snaps, then drums and chords, then a tune and a clock. */
+function round(b: Band, theme: Theme, per: number) {
+  const bars = per * 3
   const when = (bar: number, step: number) => bar * BAR + step * STEP + (step % 2 ? SWING : 0)
-  for (let bar = 0; bar < 6; bar++) {
-    const stage = Math.floor(bar / 2)
-    const last = bar === 5
-    const shift = theme.path[bar]!
+  for (let bar = 0; bar < bars; bar++) {
+    const stage = Math.floor(bar / per)
+    const last = bar === bars - 1
+    // A third bar stays where the clue began before moving on.
+    const shift = theme.path[stage * 2 + (bar % per === per - 1 ? 1 : 0)]!
     const note = (degree: number, octave = 0) => {
       const at = ((degree % 7) + 7) % 7
       // The raised seventh is what makes the last bar ask for an answer.
@@ -250,15 +252,15 @@ function round(b: Band, theme: Theme) {
     }
     if (stage === 2) each(theme.tune[bar % 2]!, (step, degree) => b.vibes(when(bar, step), note(degree, 2), 0.75, 0.19))
     // A small step up into the next picture.
-    if (bar === 1 || bar === 3) {
+    if (bar % per === per - 1 && !last) {
       b.mallet(when(bar, 14), note(4, 2), 0.17)
       b.mallet(when(bar, 15), note(6, 2), 0.2)
       b.crash((bar + 1) * BAR, 0.9, 0.07)
     }
   }
   // The clock comes in with the last three seconds.
-  for (let i = 0; i < 10; i++) b.wood(BEAT * 19 + (i * BEAT) / 2, i % 2 === 0, 0.17 + i * 0.014)
-  b.rise(BAR * 5, BAR, 0.11)
+  for (let i = 0; i < 10; i++) b.wood(BEAT * (bars * 4 - 5) + (i * BEAT) / 2, i % 2 === 0, 0.17 + i * 0.014)
+  b.rise(BAR * (bars - 1), BAR, 0.11)
 }
 
 const LOBBY_STEP = 0.15
@@ -339,8 +341,10 @@ const TAIL = 1.5
  */
 export async function render(piece: Piece, rate: number): Promise<AudioBuffer> {
   // Neighbouring rounds sound different.
-  const theme = piece.startsWith('round') ? THEMES[Number(piece.slice(5)) % THEMES.length]! : null
-  const { length, play } = theme ? { length: BAR * 6, play: (b: Band) => round(b, theme) } : PIECES[piece as keyof typeof PIECES]
+  const [, kind, nth] = piece.match(/^(round|long)(\d+)$/) ?? []
+  const theme = kind ? THEMES[Number(nth) % THEMES.length]! : null
+  const per = kind === 'long' ? 3 : 2
+  const { length, play } = theme ? { length: BAR * per * 3, play: (b: Band) => round(b, theme, per) } : PIECES[piece as keyof typeof PIECES]
   const loops = piece === 'lobby'
   const total = Math.round((length + (loops ? 0 : TAIL)) * rate)
   const mix = new AudioBuffer({ numberOfChannels: 2, length: total, sampleRate: rate })

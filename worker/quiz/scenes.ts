@@ -1,6 +1,7 @@
 import type { QuizId } from '../../shared/modes.ts'
 import type { Question } from '../../shared/quiz.ts'
 import { shuffle } from '../../shared/random.ts'
+import type { Drawn } from './index.ts'
 
 /** One entry of the pack that `scripts/scenes.mjs` uploads next to the files. */
 interface Scene {
@@ -67,7 +68,7 @@ function emojiRound(s: Scene, code: string) {
  * Scenes live in a bucket, not in the code, so adding one needs no deploy.
  * Their addresses are random: the name of a file must not tell anything about the film.
  */
-export async function drawScenes(bucket: R2Bucket, mode: QuizId, code: string, count: number, avoid: string[]) {
+export async function drawScenes(bucket: R2Bucket, mode: QuizId, code: string, count: number, avoid: string[]): Promise<Drawn[]> {
   const pack = await bucket.get(PACK)
   const all = pack ? (await pack.json<Partial<Scene>[]>()).filter(isScene).filter((s) => belongs(s, mode)) : []
   // Pictures only fill in while there are not enough videos for a whole game.

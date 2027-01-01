@@ -1,9 +1,17 @@
 import { cluePoints, type Question, type QuizReview, type QuizView, type Result } from '../../shared/quiz.ts'
 import { shuffle } from '../../shared/random.ts'
 
-const STEP_MS = 5000
+/** What a category draws for one round. */
+export interface Drawn {
+  id: string
+  question: Question
+  files: QuizRound['files']
+}
 
 export interface QuizRound {
+  /** Absent in rooms saved by an earlier version, like `stepMs`. */
+  id?: string
+  stepMs?: number
   question: Question
   startAt: number
   endsAt: number
@@ -14,21 +22,24 @@ export interface QuizRound {
   files: { token: string; key: string; /** Closed until the reveal. */ late?: boolean }[]
 }
 
-export function deal(q: Question, files: QuizRound['files']): QuizRound {
+export function deal({ id, question: q, files }: Drawn, seconds: number): QuizRound {
   const order = shuffle(q.options.map((_, i) => i))
   return {
+    id, stepMs: seconds * 1000,
     question: { ...q, options: order.map((i) => q.options[i]!), correct: order.indexOf(q.correct) },
     startAt: 0, endsAt: 0, results: {}, last: 0, files,
   }
 }
 
+const stepMs = (r: QuizRound) => r.stepMs ?? 5000
+
 export function beginQuiz(r: QuizRound) {
   r.startAt = Date.now()
-  r.endsAt = r.startAt + STEP_MS * cluePoints.length
+  r.endsAt = r.startAt + stepMs(r) * cluePoints.length
 }
 
 function step(r: QuizRound, now: number) {
-  return Math.max(0, Math.min(cluePoints.length - 1, Math.floor((now - r.startAt) / STEP_MS)))
+  return Math.max(0, Math.min(cluePoints.length - 1, Math.floor((now - r.startAt) / stepMs(r))))
 }
 
 /** The file behind a scene address, only once its clue is out. */
@@ -40,7 +51,7 @@ export function sceneKey(r: QuizRound, token: string, phase: 'load' | 'play' | '
 }
 
 export function nextQuizEvent(r: QuizRound, now: number) {
-  return r.startAt + STEP_MS * (step(r, now) + 1)
+  return r.startAt + stepMs(r) * (step(r, now) + 1)
 }
 
 export function solve(r: QuizRound, n: number, choice: number, now: number) {
@@ -66,7 +77,7 @@ export function quizView(r: QuizRound, i: number, me: number, reveal: boolean, u
     // Pictures all show on the reveal; a video stays where it stopped, and goes on.
     clues: reveal && !q.whole ? q.clues : q.clues.slice(0, at + 1),
     value: cluePoints[at]!, mine: r.results[me]?.choice,
-    answer: reveal ? { correct: q.correct, explanation: q.explanation, rest, poster: q.poster, results: r.results, until } : undefined,
+    answer: reveal ? { correct: q.correct, explanation: q.explanation, rest, poster: q.poster, id: r.id, results: r.results, until } : undefined,
   }
 }
 

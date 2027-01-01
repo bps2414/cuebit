@@ -1,8 +1,8 @@
-import { isQuiz, type Twist } from '../../shared/modes.ts'
+import { isQuiz, stepOf, type Twist } from '../../shared/modes.ts'
 import type { ChatMessage, ClientMsg, ServerMsg, Snapshot } from '../../shared/types.ts'
 import * as audio from './audio.ts'
 import { dropScenes, loadScene } from './scenes.ts'
-import { addHeard, loadHeard, loadQuiet, playerId, rememberMode, saveQuiet } from './store.ts'
+import { addHeard, addSeen, loadHeard, loadQuiet, loadSeen, playerId, rememberMode, saveQuiet } from './store.ts'
 
 /** Mirrors a room: the server owns the rules, this keeps the snapshot, the clock and the music in step. */
 export class Game {
@@ -118,6 +118,7 @@ export class Game {
       this.readied = ''
       // The draw skips what anyone in the room heard lately, not only whoever created it.
       this.send({ t: 'heard', vids: loadHeard() })
+      this.send({ t: 'heard', vids: loadSeen() })
       for (let i = 0; i < 5; i++) setTimeout(() => this.send({ t: 'ping', c: performance.now() }), i * 180)
     }
     ws.onmessage = (e) => {
@@ -243,6 +244,7 @@ export class Game {
       const { song, second } = s.round.answer
       addHeard([song.vid, ...(second ? [second.vid] : [])])
     }
+    if (s.phase === 'reveal' && before?.phase !== 'reveal' && s.quiz?.answer?.id) addSeen(s.quiz.answer.id)
     if (s.next && this.hears(s) && before?.next?.preview !== s.next.preview) {
       const urls = [s.next.preview, s.next.preview2].filter((u) => u !== null)
       // Prefetch compressed MP3 bytes only (~480 KB); PCM decoding waits for load so playback never stutters.
@@ -324,14 +326,15 @@ export class Game {
     const hears = this.hears(s)
     const q = s.phase === 'play' ? s.quiz : undefined
     const gathering = s.phase === 'lobby' && !s.solo
+    const kind = stepOf(s.settings.mode) > 5 ? 'long' : 'round'
     if (hears) {
       const i = (s.quiz ?? s.scene)?.i ?? 0
-      if (gathering) audio.compose(['lobby', 'round0', 'right', 'wrong'])
+      if (gathering) audio.compose(['lobby', `${kind}0`, 'right', 'wrong'])
       else if (s.phase === 'end') audio.compose(['end'])
-      else audio.compose([`round${i}`, 'right', 'wrong', ...(i + 1 < s.total ? [`round${i + 1}` as const] : []), 'end'])
+      else audio.compose([`${kind}${i}`, 'right', 'wrong', ...(i + 1 < s.total ? [`${kind}${i + 1}` as const] : []), 'end'])
     }
     // Nobody wants it to go on behind another app.
-    const piece = !hears || document.hidden ? null : q ? (`round${q.i}` as const) : gathering ? 'lobby' : null
+    const piece = !hears || document.hidden ? null : q ? (`${kind}${q.i}` as const) : gathering ? 'lobby' : null
     const want = !piece ? '' : q ? `${piece}:${q.startAt}` : piece
     if (this.playing === want) return
     this.playing = want

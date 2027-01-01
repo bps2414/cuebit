@@ -1,7 +1,8 @@
 import { DurableObject } from 'cloudflare:workers'
 import { beginQuiz, deal, endQuiz, nextQuizEvent, quizView, reviewQuiz, sceneKey, solve, type QuizRound } from './quiz/index.ts'
 import { drawScenes } from './quiz/scenes.ts'
-import { categoryOf, isQuiz, CURSE_IDS, CURSES, LIVES, MODE_IDS, MODES, twistsFor, type Ask, type CurseId, type Mode, type QuizId, type Twist } from '../shared/modes.ts'
+import { drawTrivia } from './quiz/trivia.ts'
+import { categoryOf, isQuiz, CURSE_IDS, CURSES, LIVES, MODE_IDS, MODES, stepOf, twistsFor, type Ask, type CurseId, type Mode, type QuizId, type Twist } from '../shared/modes.ts'
 import { shuffle } from '../shared/random.ts'
 import {
   DEFAULT_SETTINGS,
@@ -383,7 +384,7 @@ export class Room extends DurableObject<Env> {
       case 'heard': {
         if (!Array.isArray(m.vids)) return
         const known = new Set(s.avoid)
-        const extra = m.vids.filter((v) => typeof v === 'string' && v.length <= 22 && !known.has(v)).slice(-400)
+        const extra = m.vids.filter((v) => typeof v === 'string' && v.length <= 64 && !known.has(v)).slice(-400)
         if (!extra.length) return
         s.avoid = [...extra, ...s.avoid].slice(-400 * MAX_PLAYERS)
         return this.save()
@@ -598,13 +599,15 @@ export class Room extends DurableObject<Env> {
     }
   }
 
-  private async drawScenes(mode: QuizId): Promise<QuizRound[]> {
+  private async drawQuiz(mode: QuizId): Promise<QuizRound[]> {
     const s = this.s!
-    const drawn = await drawScenes(this.env.SCENES, mode, s.code, s.settings.rounds, s.avoid)
+    const drawn = mode === 'geral'
+      ? drawTrivia(s.settings.rounds, s.avoid)
+      : await drawScenes(this.env.SCENES, mode, s.code, s.settings.rounds, s.avoid)
     if (drawn.length < s.settings.rounds) return []
     const ids = drawn.map((d) => d.id)
     s.avoid = [...s.avoid.filter((id) => !ids.includes(id)), ...ids].slice(-400 * MAX_PLAYERS)
-    return drawn.map(({ question, files }) => deal(question, files))
+    return drawn.map((d) => deal(d, stepOf(mode)))
   }
 
   /** Draws the whole game up front: tracks, twists and options. */
@@ -613,7 +616,7 @@ export class Room extends DurableObject<Env> {
     const modeId = s.settings.mode
     const mode: Mode = MODES[modeId]
     if (isQuiz(modeId)) {
-      const quizzes = await this.drawScenes(modeId)
+      const quizzes = await this.drawQuiz(modeId)
       if (!quizzes.length) return 'Ainda não há conteúdo suficiente para este modo. Tente menos rodadas.'
       s.quizzes = quizzes
       s.rounds = []

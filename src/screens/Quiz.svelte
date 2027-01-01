@@ -57,8 +57,11 @@
         {result?.hit ? 'Acertou!' : result ? 'Não foi dessa vez' : 'Tempo esgotado'}
         · +{formatNum(result?.points ?? 0)} pts
       </p>
+      {#if mode === 'geral'}<p class="asked">{r.prompt}</p>{/if}
       <h1>{r.options[r.answer.correct]}</h1>
-      {#if scene.media}
+      {#if mode === 'geral'}
+        <!-- The explanation below says it all. -->
+      {:else if scene.media}
         <Scene media={scene.media} rest={r.answer.rest} alt={r.answer.rest ? 'A cena continua.' : scene.text} />
       {:else}
         {#if r.answer.poster}
@@ -85,6 +88,12 @@
       {#if scene.media}
         <Scene media={scene.media} alt={scene.text} />
         <p class="clue" aria-live="polite">{scene.text}</p>
+      {:else if mode === 'geral'}
+        <ol class="hints" aria-live="polite">
+          {#each [1, 2] as n (n)}
+            <li class={{ out: r.clues[n] }}><b>Dica {n}</b> {r.clues[n]?.text ?? 'a caminho'}</li>
+          {/each}
+        </ol>
       {:else}
         {@render emojis()}
         <p class="clue">{HINTS[r.clues.length - 1]}</p>
@@ -165,6 +174,14 @@
   }
   .emojis span { letter-spacing: .12em; margin-right: -.12em; animation: pop .45s var(--ease) both }
   @keyframes pop { from { opacity: 0; transform: scale(.4) } }
+  .hints { display: grid; gap: 8px; width: min(100%, 560px); padding: 0; list-style: none; text-align: left }
+  /* Room for two lines, so that the options stay put when a hint arrives. */
+  .hints li { display: flex; align-items: center; gap: 12px; min-height: 62px; padding: 8px 14px; line-height: 1.3; color: var(--soft); border: 1px dashed var(--line); border-radius: 14px }
+  .hints b { flex: none; font-size: .875rem }
+  .hints .out { color: inherit; border-style: solid; background: var(--fill); animation: arrive .35s var(--ease) both }
+  .hints .out b { color: var(--accent) }
+  @keyframes arrive { from { opacity: 0; transform: translateY(6px) } }
+  .asked { color: var(--soft) }
   .answer .emojis { min-height: 0; font-size: clamp(1.75rem, 5vw, 2.5rem) }
   .answer .emojis span { animation: none }
   .poster { height: min(46svh, 440px); display: grid; place-items: center }

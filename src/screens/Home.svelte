@@ -181,7 +181,7 @@
     busy = solo ? 'solo' : 'room'
     store.saveName(name.trim())
     try {
-      const { code } = await createRoom({ solo, pid: store.playerId, lists: quiz ? [] : picked.map((l) => l.id), settings, avoid: quiz ? [] : store.loadHeard() })
+      const { code } = await createRoom({ solo, pid: store.playerId, lists: quiz ? [] : picked.map((l) => l.id), settings, avoid: quiz ? store.loadSeen() : store.loadHeard() })
       go(`/s/${code}`, true)
     } catch (e) {
       error = (e as Error).message

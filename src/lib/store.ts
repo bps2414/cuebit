@@ -62,6 +62,10 @@ export const saveRoom = (code: string) => write('room', code)
 export const loadHeard = () => read<string[]>('heard', [])
 export const addHeard = (vids: string[]) => write('heard', [...loadHeard().filter((v) => !vids.includes(v)), ...vids].slice(-400))
 
+/** The same for the quizzes, by the id each answer comes with. */
+export const loadSeen = () => read<string[]>('seen', [])
+export const addSeen = (id: string) => write('seen', [...loadSeen().filter((v) => v !== id), id].slice(-400))
+
 /** Returns the previous best and stores the new one when it is higher. */
 export function updateRecord(s: Settings, score: number): number {
   // Only what really changes the game separates records.

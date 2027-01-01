@@ -1,6 +1,6 @@
 # Adding other media
 
-Cuebit started with music and is meant to hold series, films and more. There are three sizes of change, from one file to most of the round. Films, series, video games and anime guessed by the picture already have modes, in [scenes.md](scenes.md); by the sound (theme songs, quotes) they are size 2.
+Cuebit started with music and is meant to hold series, films and more. For a question in words, add it to `worker/quiz/questions.ts`. Everything else comes in three sizes of change, from one file to most of the round. Films, series, video games and anime guessed by the picture already have modes, in [scenes.md](scenes.md); by the sound (theme songs, quotes) they are size 2.
 
 ## 1. Another place to get songs from
 
