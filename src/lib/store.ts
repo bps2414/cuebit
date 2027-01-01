@@ -1,5 +1,5 @@
 import { categoryOf, isQuiz, MODE_IDS, MODES, type Mode, type ModeId } from '../../shared/modes.ts'
-import type { ListSummary, Settings } from '../../shared/types.ts'
+import { PAUSE_CHOICES, type ListSummary, type Settings } from '../../shared/types.ts'
 
 const read = <T>(key: string, fallback: T): T => {
   try {
@@ -28,7 +28,8 @@ export const loadChosen = () => read<string[]>('chosen', [])
 export const saveChosen = (ids: string[]) => write('chosen', ids)
 export const loadSettings = () => {
   const { mode, ...rest } = read<Partial<Settings>>('settings', {})
-  // The saved mode may be gone in a newer version.
+  // The saved mode, or the length of a pause, may be gone in a newer version.
+  if (!PAUSE_CHOICES.includes(rest.pause!)) delete rest.pause
   return mode && MODE_IDS.includes(mode) ? { ...rest, mode } : rest
 }
 export const saveSettings = (s: Partial<Settings>) => write('settings', s)

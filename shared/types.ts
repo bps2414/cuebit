@@ -32,7 +32,7 @@ export interface Settings {
   speed: 'off' | 'light' | 'full'
   /** Hints per player and game. */
   hints: number
-  /** Seconds between songs. */
+  /** Seconds on the answer before the next round. */
   pause: number
   /** Hard hides covers and artists, offers six options and plays only a few seconds. */
   level: 'normal' | 'hard'
@@ -43,8 +43,16 @@ export const ROUND_CHOICES = [5, 10, 15, 20, 30, 50]
 export const SECOND_CHOICES = [5, 10, 15, 20, 30, 45]
 export const SPEED_CHOICES = ['off', 'light', 'full'] as const
 export const HINT_CHOICES = [0, 3, 5, 10]
-export const PAUSE_CHOICES = [4, 7, 12]
-export const DEFAULT_SETTINGS: Settings = { mode: 'classico', rounds: 10, seconds: 15, sound: 'all', speed: 'light', hints: 3, pause: 7, level: 'normal', covers: true }
+export const PAUSE_CHOICES = [7, 10, 15]
+/** Everybody gets this long with an answer or a final result before one person may move the room on. */
+export const SKIP_MS = 5000
+/** From the last "ready" to the draw, so that anyone can still change their mind. */
+export const AGREED_MS = 3000
+/** To read what the mode is about, before the first round only. */
+export const INTRO_MS = 4000
+/** How long a room stays on the final result. */
+export const END_MS = 60_000
+export const DEFAULT_SETTINGS: Settings = { mode: 'classico', rounds: 10, seconds: 15, sound: 'all', speed: 'light', hints: 3, pause: 10, level: 'normal', covers: true }
 
 export interface PublicPlayer {
   n: number
@@ -135,6 +143,8 @@ export interface Snapshot {
   now: number
   /** When the server moves on by itself; 0 when nothing is scheduled. */
   until: number
+  /** When the countdown to `until` began, for every screen to draw the same one. 0 while there is none to show. */
+  since: number
   /** Last message of this device the server dealt with. */
   ack?: number
   code: string

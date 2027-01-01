@@ -32,9 +32,13 @@ browser (src/)  --HTTP-->  Pages (pages/)  -->  Worker (worker/index.ts)  -->  P
 
 `lobby` → `load` → `play` → `reveal` → `load` … → `end`
 
-- **load**: the server sends the link and waits until everybody has decoded the clip, or 8 seconds.
+- **lobby**: in a room, once everybody is ready the server counts 3 seconds and starts. Any change, or someone who is no longer ready, cancels the count.
+- **load**: the server sends the link and waits until everybody has decoded the clip, or 8 seconds. Before the first round there are 4 more seconds to read what the mode is about.
 - **play**: `startAt` and `endsAt` are in server time. Each browser works out its offset with a few pings and starts the clip at the right spot, even when it arrives late.
-- **reveal**: points are given and the next clip starts loading.
+- **reveal**: points are given and the next clip starts loading. It lasts as long as the room chose, and whoever created the room can only cut it short after 5 seconds.
+- **end**: a room goes back to the lobby by itself after 60 seconds. Whoever is still reading the result keeps it.
+
+`until` in the `Snapshot` is when the phase ends and `since` is when its countdown began, both in server time, so every screen shows the same one. `since` is 0 when there is nothing to show: a limit for loading, for example. The table of times is in [design.md](design.md#time-on-each-screen).
 
 After each change the server sends everybody a full `Snapshot`, so reconnecting needs nothing special. Rooms are deleted after a day without anyone.
 

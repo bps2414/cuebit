@@ -1,5 +1,5 @@
 import { isQuiz, stepOf, type Twist } from '../../shared/modes.ts'
-import type { ChatMessage, ClientMsg, ServerMsg, Snapshot } from '../../shared/types.ts'
+import { SKIP_MS, type ChatMessage, type ClientMsg, type ServerMsg, type Snapshot } from '../../shared/types.ts'
 import { ApiError, getRoom } from './api.ts'
 import * as audio from './audio.ts'
 import { dropScenes, loadScene } from './scenes.ts'
@@ -63,6 +63,8 @@ export class Game {
   closeCode = $state(0)
   /** Scene rounds: what this device was told about its sound. Nothing means only the host's plays. */
   private sound = $state<boolean | null>(loadQuiet() ? false : null)
+  /** This player called the room back from the final result; the others keep reading until they want to. */
+  called = false
   /** Last finished game, still readable from the lobby after a rematch was called. */
   lastEnd = $state.raw<Snapshot | null>(null)
   chat = $state.raw<ChatMessage[]>([])
@@ -273,6 +275,7 @@ export class Game {
 
   /** Sends something that changes the room: shown right away, and sent again if the connection was down. */
   act(msg: ClientMsg, guess = guessFor(msg)) {
+    if (msg.t === 'again') this.called = true
     const w: Waiting = { q: ++this.q, msg, at: performance.now(), guess }
     this.waiting = [...this.waiting.filter((o) => performance.now() - o.at < KEEP_MS), w]
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ ...msg, q: w.q }))
@@ -386,7 +389,10 @@ export class Game {
     if (this.name !== null && s.phase === 'play' && before?.phase !== 'play' && (s.quiz ?? s.round)?.i === 0) rememberMode(s.settings.mode)
     if (s.phase === 'end') {
       this.lastEnd = s
-      if (before?.phase !== 'end') this.chatOpen = false
+      if (before?.phase !== 'end') {
+        this.chatOpen = false
+        this.called = false
+      }
     }
     const outAt = s.players.find((p) => p.n === s.me)?.outAt ?? null
     if (s.phase === 'reveal' && before?.phase === 'play' && this.hears(s) && (outAt === null || outAt === s.round?.i)) {
@@ -436,6 +442,16 @@ export class Game {
   /** Server time right now, for animations that run on their own. */
   clock() {
     return Date.now() + this.offset
+  }
+
+  /** Whole seconds until a moment of the server's clock, as of the last tick. */
+  left(until: number) {
+    return Math.max(0, Math.ceil((until - this.now) / 1000))
+  }
+
+  /** Whether the room has had its moment with what is on screen. The server checks the same, hence the margin. */
+  skippable(s: Snapshot) {
+    return s.solo || this.now >= s.since + SKIP_MS + 150
   }
 
   hears(s: Snapshot) {
@@ -549,19 +565,29 @@ export class Game {
     if (tries < 4) setTimeout(() => this.playing === key && !this.dead && void this.listen(key, urls, twist, start, elapsed, span, tries + 1), 900)
   }
 
-  /** Schedules a single wake-up per second boundary during play; stays completely idle in all other phases. */
+  /** Schedules a single wake-up per second boundary while something on screen is counting; stays completely idle otherwise. */
   private scheduleTick() {
     clearTimeout(this.tickTimer)
     this.tickTimer = 0
     if (this.dead) return
     const s = this.snap
-    const r = s?.round ?? s?.quiz
-    if (!s || !r || s.phase !== 'play') {
-      this.lastSecond = 0
-      return
-    }
+    if (!s) return
     const now = Date.now() + this.offset
     this.now = now
+    const r = s.round ?? s.quiz
+    if (!r || s.phase !== 'play') {
+      const left = s.since ? Math.ceil((s.until - now) / 1000) : 0
+      if (left !== this.lastSecond) {
+        this.lastSecond = left
+        if (left > 0 && left <= 3 && (s.phase === 'load' || s.phase === 'lobby') && this.hears(s)) audio.sounds.tick()
+      }
+      if (left <= 0) return
+      const skip = s.since + SKIP_MS + 150
+      const next = s.until - (left - 1) * 1000
+      const at = skip > now && skip < next ? skip : next
+      this.tickTimer = window.setTimeout(() => this.scheduleTick(), Math.max(16, at - now + 4))
+      return
+    }
     const left = Math.ceil((r.startAt - now) / 1000)
     if (left !== this.lastSecond) {
       this.lastSecond = left

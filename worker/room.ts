@@ -6,13 +6,17 @@ import { speedOf, streakBonus, valueAt } from '../shared/score.ts'
 import { categoryOf, isQuiz, CURSE_IDS, CURSES, LIVES, MODE_IDS, MODES, stepOf, twistsFor, type Ask, type CurseId, type Mode, type QuizId, type Twist } from '../shared/modes.ts'
 import { shuffle } from '../shared/random.ts'
 import {
+  AGREED_MS,
   DEFAULT_SETTINGS,
+  END_MS,
   HINT_CHOICES,
+  INTRO_MS,
   pairCode,
   pairOf,
   PAUSE_CHOICES,
   ROUND_CHOICES,
   SECOND_CHOICES,
+  SKIP_MS,
   SPEED_CHOICES,
   type ChatMessage,
   type ClientMsg,
@@ -111,6 +115,8 @@ interface State {
   loaded: number[]
   /** When the current phase ends on its own; 0 when nothing is scheduled. */
   deadline: number
+  /** When a countdown everybody sees began; 0 while the deadline is only a safety net. */
+  since?: number
   /** Last activity, used to discard abandoned rooms. */
   seen: number
   /** Sabotage: who picks the next curse, and the choice so far. */
@@ -253,6 +259,7 @@ export class Room extends DurableObject<Env> {
     super(ctx, env)
     // Rooms saved by an earlier version lack the newer settings.
     if (this.s) this.s.settings = { ...DEFAULT_SETTINGS, ...this.s.settings }
+    if (this.s && !PAUSE_CHOICES.includes(this.s.settings.pause)) this.s.settings.pause = DEFAULT_SETTINGS.pause
     // Its mode may be gone too: back to the lobby, to pick another.
     if (this.s && !MODE_IDS.includes(this.s.settings.mode)) {
       this.s.settings.mode = DEFAULT_SETTINGS.mode
@@ -470,19 +477,14 @@ export class Room extends DurableObject<Env> {
         return this.hint(me, m.i)
       case 'lobby':
         if (s.solo || me.n !== this.host() || s.phase === 'lobby' || s.phase === 'end') return
-        s.phase = 'lobby'
-        s.rounds = []
-        s.quizzes = undefined
-        s.deadline = 0
-        this.unready()
-        await this.ctx.storage.setAlarm(Date.now() + IDLE_MS)
-        return this.commit()
+        return this.toLobby()
       case 'next':
-        if (s.phase === 'reveal' && m.i === s.cur && (s.solo || (me.n === this.host() && MODES[s.settings.mode].rule !== 'bank'))) return this.advance()
+        if (s.phase === 'reveal' && m.i === s.cur && this.skippable() && (s.solo || (me.n === this.host() && MODES[s.settings.mode].rule !== 'bank'))) return this.advance()
         return
       case 'agree':
         if (!this.editable() || s.solo || me.ready === !!m.on) return
         me.ready = !!m.on
+        if (!m.on) await this.halt()
         this.commit()
         return this.maybeStart()
       case 'settings': {
@@ -508,16 +510,13 @@ export class Room extends DurableObject<Env> {
         this.unready()
         return this.commit()
       case 'again':
+        if (s.phase === 'end' && !this.skippable()) return
         if (s.phase === 'end' && m.mode && MODE_IDS.includes(m.mode) && categoryOf(m.mode) === categoryOf(s.settings.mode)) {
           s.settings = cleanSettings(s.settings, { mode: m.mode }, s.solo)
         }
         if (s.solo && (s.phase === 'end' || s.phase === 'lobby')) return void (await this.start())
         if (s.phase !== 'end') return
-        s.phase = 'lobby'
-        s.rounds = []
-        s.quizzes = undefined
-        this.unready()
-        return this.commit()
+        return this.toLobby()
       case 'chat':
         return this.onChat(ws, me, m.text, !!m.react)
     }
@@ -553,7 +552,7 @@ export class Room extends DurableObject<Env> {
     this.broadcast(ws)
     if (goodbye && !s.solo && p && this.here(ws).length > 0) this.postSys(p.n, p.name, `${p.name} saiu`, ws)
     // Do not keep the others waiting for someone who left.
-    if (s.phase === 'lobby') await this.maybeStart(ws)
+    if (s.phase === 'lobby') await this.maybeStart(ws, true)
     else if (s.phase === 'load') await this.maybeGo(ws)
     else if (s.phase === 'play') await this.maybeReveal(ws)
   }
@@ -676,25 +675,76 @@ export class Room extends DurableObject<Env> {
     return null
   }
 
+  /** Whatever was agreed changed, so a start already being counted down is off too. */
   private unready() {
-    for (const p of this.s!.players) p.ready = false
+    const s = this.s!
+    for (const p of s.players) p.ready = false
+    if (s.phase === 'lobby' && !this.starting) void this.halt()
   }
 
-  private async maybeStart(gone?: WebSocket) {
-    if (!this.editable() || this.s!.solo) return
-    if (this.s!.settings.sound === 'tv' && !this.speaker()) {
+  private async halt() {
+    const s = this.s!
+    if (s.phase !== 'lobby' || !s.deadline) return
+    s.deadline = s.since = 0
+    // Whoever dropped may still be holding up the others.
+    await this.ctx.storage.setAlarm(Date.now() + (s.players.some((p) => this.awaited(p)) ? AWAY_MS + 500 : IDLE_MS))
+  }
+
+  private async toLobby() {
+    const s = this.s!
+    s.phase = 'lobby'
+    s.rounds = []
+    s.quizzes = undefined
+    s.deadline = s.since = 0
+    this.unready()
+    await this.ctx.storage.setAlarm(Date.now() + IDLE_MS)
+    return this.commit()
+  }
+
+  /** The answer and the final result belong to the whole room for a moment, whoever created it. */
+  private skippable() {
+    const s = this.s!
+    return s.solo || Date.now() >= (s.since ?? 0) + SKIP_MS
+  }
+
+  private agreed(gone?: WebSocket) {
+    const here = this.here(gone)
+    return here.length > 1 && here.every((p) => p.ready) && !this.s!.players.some((p) => !here.includes(p) && this.awaited(p))
+  }
+
+  /** Counts down once everybody agreed. `again`: someone left, so those who stayed get the whole count. */
+  private async maybeStart(gone?: WebSocket, again = false) {
+    const s = this.s!
+    if (!this.editable() || s.solo) return
+    if (s.settings.sound === 'tv' && !this.speaker()) {
       this.unready()
       this.commit()
       return
     }
-    const here = this.here(gone)
-    if (here.length < 2 || !here.every((p) => p.ready)) return
-    if (this.s!.players.some((p) => !here.includes(p) && this.awaited(p))) return
+    if (!this.agreed(gone)) {
+      if (!s.deadline) return
+      await this.halt()
+      return this.commit(gone)
+    }
+    if (s.deadline && !again) return
+    await this.count(AGREED_MS)
+    this.commit(gone)
+  }
+
+  private async begin() {
+    const s = this.s!
+    s.deadline = s.since = 0
+    if (!this.agreed() || (s.settings.sound === 'tv' && !this.speaker())) {
+      await this.ctx.storage.setAlarm(Date.now() + IDLE_MS)
+      this.commit()
+      return this.maybeStart()
+    }
     const error = await this.start()
     if (!error) return
+    await this.ctx.storage.setAlarm(Date.now() + IDLE_MS)
     this.unready()
     this.commit()
-    this.tell(error, gone)
+    this.tell(error)
   }
 
   private async start(): Promise<string | null> {
@@ -928,6 +978,7 @@ export class Room extends DurableObject<Env> {
     s.phase = 'load'
     s.cur = i
     s.loaded = []
+    s.since = 0
     if (s.quizzes) {
       // Scenes wait for everybody's download, as clips do.
       await this.schedule(LOAD_MS)
@@ -999,8 +1050,10 @@ export class Room extends DurableObject<Env> {
     const here = this.here(gone)
     if (!here.length || !here.every((p) => s.loaded.includes(p.n))) return
     if (!s.quizzes) return this.go()
-    // The first round leaves time to read what the mode is about.
-    await this.schedule(Math.min(s.deadline - Date.now(), s.cur === 0 ? 2500 : 300))
+    if (s.since) return
+    if (s.cur > 0) return this.schedule(300)
+    await this.count(INTRO_MS)
+    this.commit()
   }
 
   private async go() {
@@ -1010,7 +1063,7 @@ export class Room extends DurableObject<Env> {
     // Only what is really played counts as heard.
     const keys = [round.track, ...(round.second ? [round.second] : [])].map(keyOf)
     s.avoid = [...s.avoid.filter((v) => !keys.includes(v)), ...keys].slice(-HEARD * MAX_PLAYERS)
-    round.startAt = Date.now() + (s.cur === 0 ? 3400 : 900)
+    round.startAt = Date.now() + (s.cur === 0 ? INTRO_MS : 900)
     round.endsAt = round.startAt + (round.twist.ask === 'type' ? s.settings.seconds + 5 : s.settings.seconds) * 1000
     // Start anywhere that still leaves enough of the 30 second clip, so a song does not always sound the same.
     const span = (round.endsAt - round.startAt) / 1000
@@ -1118,7 +1171,7 @@ export class Room extends DurableObject<Env> {
       }
       // One more second for the rest of the scene to download.
       const rest = endQuiz(quiz)
-      await this.schedule(Math.max(s.settings.pause, rest && rest + 1) * 1000)
+      await this.count(Math.max(s.settings.pause, rest && rest + 1) * 1000)
       return this.commit()
     }
     const round = s.rounds[s.cur]!
@@ -1167,7 +1220,7 @@ export class Room extends DurableObject<Env> {
       // The one behind gets the weapon, so being quick does not snowball.
       s.saboteur = shuffle(right).sort((a, b) => a.score - b.score)[0]?.n ?? null
     }
-    await this.schedule(s.settings.pause * 1000 + (s.saboteur !== null || (rule === 'bank' && !s.solo) ? 2000 : 0))
+    await this.count(s.settings.pause * 1000 + (s.saboteur !== null || (rule === 'bank' && !s.solo) ? 2000 : 0))
     this.commit()
     if (i + 1 < s.rounds.length && !this.over()) {
       await this.prepare(i + 1)
@@ -1195,13 +1248,14 @@ export class Room extends DurableObject<Env> {
     const s = this.s!
     s.rounds = s.rounds.slice(0, s.cur + 1).filter((r) => r.endsAt)
     s.phase = 'end'
-    s.deadline = 0
+    s.deadline = s.since = 0
     // Whatever was still at risk when the songs ran out is safe.
     for (const p of s.players) {
       p.score += p.pot ?? 0
       p.pot = 0
     }
-    await this.ctx.storage.setAlarm(Date.now() + IDLE_MS)
+    if (s.solo) await this.ctx.storage.setAlarm(Date.now() + IDLE_MS)
+    else await this.count(END_MS)
     this.commit()
   }
 
@@ -1209,10 +1263,18 @@ export class Room extends DurableObject<Env> {
     const s = this.s!
     if (this.paused()) return void (await this.ctx.storage.setAlarm(Date.now() + IDLE_MS))
     if (Date.now() < s.deadline - 50) return void (await this.ctx.storage.setAlarm(s.deadline))
+    if (s.phase === 'lobby') return this.begin()
+    if (s.phase === 'end') return this.toLobby()
     const quiz = s.quizzes?.[s.cur]
     if (quiz && (s.phase === 'load' || s.phase === 'play')) {
       if (s.phase === 'load') {
+        // Someone never finished loading. The others still get their time to read.
+        if (s.cur === 0 && !s.since) {
+          await this.count(INTRO_MS)
+          return this.commit()
+        }
         beginQuiz(quiz)
+        s.since = 0
         s.phase = 'play'
       }
       const now = Date.now()
@@ -1235,6 +1297,12 @@ export class Room extends DurableObject<Env> {
   private async schedule(ms: number) {
     this.s!.deadline = Date.now() + ms
     await this.ctx.storage.setAlarm(this.s!.deadline)
+  }
+
+  /** A deadline that every screen shows. */
+  private async count(ms: number) {
+    this.s!.since = Date.now()
+    await this.schedule(ms)
   }
 
   private speaker(gone?: WebSocket) {
@@ -1267,10 +1335,10 @@ export class Room extends DurableObject<Env> {
     this.s!.seen = Date.now()
     this.ctx.storage.kv.put('s', this.s!)
   }
-  private commit() {
+  private commit(gone?: WebSocket) {
     this.s!.v = (this.s!.v ?? 0) + 1
     this.save()
-    this.broadcast()
+    this.broadcast(gone)
   }
   private send(ws: WebSocket, msg: ServerMsg) {
     try {
@@ -1319,6 +1387,7 @@ export class Room extends DurableObject<Env> {
       v: s.v ?? 0,
       now,
       until: s.deadline,
+      since: s.since ?? 0,
       ack: ws && this.acks.get(ws),
       code: s.code,
       solo: s.solo,
