@@ -65,10 +65,6 @@
   --z-panel: 8;
   --z-notice: 9;
 
-  /* Names from before the tokens above, for the screens still to be moved over. */
-  --fill: rgb(255 255 255 / 0.1);
-  --fill-up: rgb(255 255 255 / 0.17);
-
   color-scheme: dark;
   accent-color: #fff;
 }

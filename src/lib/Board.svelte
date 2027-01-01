@@ -14,7 +14,11 @@
   const people = $derived(standings(snap).ranking)
   const reveal = $derived(snap.phase === 'reveal')
 
+  const over = $derived(snap.phase === 'end')
+
   function standing(p: PublicPlayer) {
+    if (over && mode.rule === 'lives') return p.outAt === -1 ? 'chegou depois' : p.outAt === null ? 'sobreviveu' : `caiu na música ${p.outAt + 1}`
+    if (over) return `${p.hits} ${p.hits === 1 ? 'acerto' : 'acertos'}`
     if (p.outAt === -1) return 'entra na próxima'
     if (p.outAt !== null && p.outAt !== snap.round?.i) return 'fora'
     const got = resultOf(snap, p.n)
@@ -29,11 +33,11 @@
   {#each people as p (p.n)}
     {const got = $derived(resultOf(snap, p.n))}
     {const note = $derived(standing(p))}
-    <li class={{ me: p.n === snap.me, off: !p.on || (p.outAt !== null && p.outAt !== snap.round?.i) }} animate:flip={{ duration: 600 }}>
-      <span class={['tick', { ok: got?.hit, done: !got }]}>
+    <li class={{ me: p.n === snap.me, off: !over && (!p.on || (p.outAt !== null && p.outAt !== snap.round?.i)) }} animate:flip={{ duration: 600 }}>
+      {#if !over}<span class={['tick', { ok: got?.hit, done: !got }]}>
         {#if got}<Icon name={got.hit ? 'check' : 'x'} size={20} /><span class="sr">{got.hit ? 'acertou' : 'não acertou'}</span>
         {:else if p.answered}<Icon name="check" size={20} /><span class="sr">já respondeu</span>{/if}
-      </span>
+      </span>{/if}
       <Who n={p.n} name={p.name} off={!p.on || p.away} />
       <span class="name"><b>{p.name}</b>{#if note}<small class="num">{note}</small>{/if}</span>
       {#if reveal && got?.gain && mode.rule !== 'bank'}<span class={['gain num', { minus: got.gain < 0 }]}>{got.gain > 0 ? '+' : ''}{formatNum(got.gain)}</span>{/if}

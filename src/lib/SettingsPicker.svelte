@@ -107,42 +107,36 @@
 </section>
 
 <style>
-  @media (min-width: 1024px) {
-    section {
-      margin-top: -20px;
-    }
-  }
   .row {
     display: flex;
     flex-wrap: wrap;
     align-items: flex-end;
-    gap: 20px 32px;
-  }
-  @media (max-width: 1023px) {
-    .row {
-      gap: 22px;
-    }
-    summary {
-      min-height: 48px;
-    }
+    gap: var(--space-5);
   }
   p {
     max-width: 46ch;
-    padding-bottom: 6px;
     color: var(--soft);
   }
   .hard {
-    max-width: 46ch;
-    margin-top: 12px;
+    margin-top: var(--space-3);
   }
   summary {
+    display: flex;
+    align-items: center;
     width: max-content;
-    margin-top: 18px;
-    padding: 8px 0;
-    font-weight: 650;
+    min-height: 3rem;
+    margin-top: var(--space-3);
+    font-weight: var(--w-strong);
     cursor: pointer;
   }
+  summary::before {
+    content: '+';
+    width: 1.2em;
+  }
+  [open] summary::before {
+    content: '−';
+  }
   details .row {
-    padding-top: 10px;
+    padding-top: var(--space-2);
   }
 </style>

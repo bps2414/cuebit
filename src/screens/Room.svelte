@@ -8,6 +8,8 @@
   import { desktop } from '../lib/device.svelte.ts'
   import { formatList } from '../lib/format.ts'
   import { Game } from '../lib/game.svelte.ts'
+  import FitTitle from '../lib/FitTitle.svelte'
+  import Gate from '../lib/Gate.svelte'
   import Icon from '../lib/Icon.svelte'
   import Sheet from '../lib/Sheet.svelte'
   import { loadName, loadRoom, saveName, saveRoom } from '../lib/store.ts'
@@ -51,7 +53,8 @@
   // Each phase is its own screen, so it opens from the top.
   const screen = $derived(!snap ? 'gate' : review ? 'review' : `${snap.phase} ${(snap.round ?? snap.quiz)?.i ?? ''}`)
   const inlineChat = $derived(desktop.current && !review && !!snap && !snap.solo && snap.phase !== 'end')
-  const showFab = $derived(!tv && !!game && !!snap && !snap.solo && !inlineChat && (snap.phase === 'end' || review))
+  /** Desktop, reading the result: the chat opens over the page. */
+  const floats = $derived(!tv && desktop.current && !!snap && !snap.solo && !inlineChat)
   $effect(() => {
     void screen
     scrollTo(0, 0)
@@ -80,7 +83,7 @@
   })
 
   function roomKeys(e: KeyboardEvent) {
-    if (!showFab || !desktop.current || !game || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return
+    if (!floats || !game || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return
     const t = e.target
     if (t instanceof HTMLElement && (t.isContentEditable || t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement)) return
     if (e.key.toLowerCase() === 't') {
@@ -137,30 +140,30 @@
 <Backdrop {cover} hue={snap ? stageHue(snap.settings.mode, (snap.round ?? snap.quiz ?? snap.scene)?.i ?? 0) : undefined} />
 
 {#if missing}
-  <main class="gate">
-    <h1>{gone ? 'Sala fechada' : 'Não deu pra abrir a sala'}</h1>
+  <Gate>
+    <FitTitle text={gone ? 'Sala fechada' : 'Não deu pra abrir a sala'} />
     <p>{missing}</p>
     {#if !gone}<button class="btn main" onclick={look}>Tentar de novo</button>{/if}
     <button class={['btn', { main: gone }]} onclick={() => go('/')}>Ir para o início</button>
-  </main>
+  </Gate>
 {:else if game?.status === 'closed'}
-  <main class="gate">
-    <h1>{game.closeCode === 404 ? 'Sala fechada' : game.closeCode === 4001 ? 'A sala abriu em outro lugar' : game.closeCode === 4003 ? 'Não deu pra ficar na sala' : 'A conexão caiu'}</h1>
+  <Gate>
+    <FitTitle text={game.closeCode === 404 ? 'Sala fechada' : game.closeCode === 4001 ? 'A sala abriu em outro lugar' : game.closeCode === 4003 ? 'Não deu pra ficar na sala' : 'A conexão caiu'} />
     <p>{game.notice}</p>
     {#if game.closeCode !== 404}<button class="btn main" onclick={() => location.reload()}>Entrar de novo</button>{/if}
     <button class="btn" onclick={() => go('/')}>Ir para o início</button>
-  </main>
+  </Gate>
 {:else if !game && info}
-  <main class="gate">
+  <Gate>
     {#if info.solo && (tv || !info.known)}
-      <h1>Essa partida é solo</h1>
+      <FitTitle text="Essa partida é solo" />
       <p>Quem criou está jogando sozinho. Você pode começar a sua.</p>
       <button class="btn main" onclick={() => go('/')}>Começar a minha</button>
     {:else if info.solo}
-      <h1>Sua partida está aqui</h1>
+      <FitTitle text="Sua partida está aqui" />
       <button class="btn main" onclick={enter}>Continuar</button>
     {:else}
-      <h1>Sala <span>{code}</span></h1>
+      <FitTitle text="Sala {code}" />
       <p>{info.players.length ? `${formatList(info.players)} já ${info.players.length > 1 ? 'entraram' : 'entrou'}.` : info.known ? 'Só falta você voltar.' : 'Ninguém está aqui agora, mas dá pra entrar e esperar.'}</p>
       <form
         class="field"
@@ -178,7 +181,7 @@
       }}><Icon name="tv" />Sou a TV</button>
       <small>Mostra a partida e as respostas. Escolha onde sai o som pelo celular.</small>
     {/if}
-  </main>
+  </Gate>
 {:else if game && snap}
   {#if tv}
     {#if TVComp}<TVComp {game} {snap} {go} />{/if}
@@ -189,8 +192,8 @@
   {:else if snap.phase === 'end'}
     {#if EndComp}<EndComp {game} {snap} {go} />{/if}
   {:else if game.failed}
-    <main class="gate">
-      <h1>Não deu pra começar</h1>
+    <Gate>
+      <FitTitle text="Não deu pra começar" />
       <p>{game.failed}</p>
       <button
         class="btn main"
@@ -200,7 +203,7 @@
         }}>Tentar de novo</button
       >
       <button class="btn" onclick={() => go('/')}>Voltar ao início</button>
-    </main>
+    </Gate>
   {:else if isQuiz(snap.settings.mode)}<Quiz {game} {snap} />
   {:else}<Round {game} {snap} />{/if}
   {#if !snap.solo && !game.chatVisible && game.chatPeek}
@@ -212,20 +215,6 @@
     >
       <Icon name="chat" size={16} />
       <span><b>{game.chatPeek.name}:</b> {game.chatPeek.text}</span>
-    </button>
-  {/if}
-  {#if showFab}
-    <button
-      class="fab"
-      type="button"
-      onclick={() => game?.setChatOpen(!game.chatOpen)}
-      aria-label={game.chatOpen ? 'Fechar chat' : 'Abrir chat da sala'}
-    >
-      <Icon name={game.chatOpen ? 'x' : 'chat'} size={22} />
-      <span>Chat</span>
-      {#if !game.chatOpen && game.chatUnread > 0}
-        <span class="badge num">{game.chatUnread > 9 ? '9+' : game.chatUnread}</span>
-      {/if}
     </button>
   {/if}
   {#if !snap.solo && !inlineChat && game.chatOpen}
@@ -261,56 +250,28 @@
     <p class="toast" role="alert">{game.notice}</p>
   {/if}
 {:else}
-  <main class="gate"><p aria-live="polite">Abrindo a sala…</p></main>
+  <Gate><p aria-live="polite">Abrindo a sala…</p></Gate>
 {/if}
 
 <style>
-  .gate {
-    display: grid;
-    align-content: center;
-    justify-items: start;
-    gap: 16px;
-    min-height: 100svh;
-    max-width: 560px;
-    margin: 0 auto;
-    padding: 32px var(--pad);
-  }
-  h1 {
-    font-size: clamp(2.5rem, 11vw, 4rem);
-    font-weight: 850;
-    line-height: 1;
-    letter-spacing: -0.03em;
-    text-wrap: balance;
-  }
-  h1 span {
-    letter-spacing: 0.04em;
-  }
-  p {
-    font-size: 1.125rem;
-  }
-  .field {
-    width: 100%;
-    margin-top: 8px;
-  }
   .toast {
     position: fixed;
-    z-index: 9;
+    z-index: var(--z-notice);
     left: 50%;
-    top: max(14px, env(safe-area-inset-top));
+    top: max(var(--space-3), env(safe-area-inset-top));
     width: max-content;
-    max-width: calc(100vw - 32px);
+    max-width: calc(100vw - var(--pad) * 2);
     transform: translateX(-50%);
-    padding: 12px 20px;
-    border-radius: 22px;
-    background: #fff;
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--r-l);
+    background: var(--text);
     color: var(--ink);
-    font-size: 1rem;
-    font-weight: 600;
-    box-shadow: 0 12px 32px -8px rgb(0 0 0 / 0.6);
+    font-weight: var(--w-strong);
+    box-shadow: var(--shadow-float);
   }
   /* A blink in the signal is not worth a word. */
   .lost {
-    animation: late 0.2s 0.8s both;
+    animation: late var(--quick) 0.8s both;
   }
   @keyframes late {
     from {
@@ -319,99 +280,65 @@
   }
   .leave {
     display: grid;
-    gap: 10px;
+    gap: var(--space-2);
   }
   .leave p {
-    margin-bottom: 10px;
+    margin-bottom: var(--space-2);
     color: var(--soft);
   }
+  /* Just under the top bar, over the part of the round where nothing is ever tapped. */
   .peek {
     position: fixed;
-    z-index: 7;
+    z-index: var(--z-float);
     left: 50%;
-    top: max(62px, calc(env(safe-area-inset-top) + 52px));
+    top: calc(max(var(--space-1), env(safe-area-inset-top)) + 3.5rem);
     transform: translateX(-50%);
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    max-width: min(420px, calc(100vw - 28px));
-    padding: 9px 15px;
-    border-radius: 20px;
-    background: rgb(24 21 30 / 0.92);
-    border: 1px solid var(--line);
-    color: #fff;
-    font-size: 0.9375rem;
-    box-shadow: 0 12px 30px -10px rgb(0 0 0 / 0.75);
-    backdrop-filter: blur(10px);
+    gap: var(--space-2);
+    max-width: min(26rem, calc(100vw - var(--pad) * 2));
+    min-height: var(--touch);
+    padding: 0 var(--space-4);
+    border-radius: var(--r-l);
+    background: var(--panel);
+    font-size: var(--type-support);
+    box-shadow: var(--shadow-float);
   }
   .peek span {
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
   }
-  .fab {
-    position: fixed;
-    z-index: 7;
-    right: 20px;
-    bottom: max(20px, env(safe-area-inset-bottom));
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 50px;
-    padding: 0 18px;
-    border-radius: 25px;
-    background: #fff;
-    color: var(--ink);
-    font-weight: 760;
-    box-shadow: 0 14px 36px -10px rgb(0 0 0 / 0.75);
-  }
-  .fab .badge {
-    display: inline-grid;
-    place-items: center;
-    min-width: 20px;
-    height: 20px;
-    padding: 0 6px;
-    border-radius: 99px;
-    background: var(--ink);
-    color: #fff;
-    font-size: 0.75rem;
-    font-weight: 800;
-  }
   .chat-layer {
     position: fixed;
     inset: 0;
-    z-index: 8;
+    z-index: var(--z-panel);
     pointer-events: none;
   }
   .chat-scrim {
     position: fixed;
     inset: 0;
-    background: rgb(16 14 20 / 0.62);
+    background: var(--scrim);
     pointer-events: auto;
   }
   .chat-panel {
     position: fixed;
-    right: 24px;
-    bottom: 84px;
-    width: 360px;
-    height: min(500px, calc(100svh - 120px));
-    padding: 18px;
-    border-radius: 24px;
-    background: rgb(24 21 30 / 0.92);
-    border: 1px solid var(--line);
-    box-shadow: 0 24px 64px -16px rgb(0 0 0 / 0.8);
-    backdrop-filter: blur(12px);
+    right: var(--space-5);
+    bottom: var(--space-5);
+    width: 23rem;
+    height: min(32rem, calc(100svh - 3rem));
+    padding: var(--space-4);
+    border-radius: var(--r-l);
+    background: var(--panel);
+    box-shadow: var(--shadow-float);
     pointer-events: auto;
   }
   .chat-panel.sheet {
     inset: auto 0 0;
     width: 100%;
-    height: min(68svh, 520px);
-    max-height: calc(100dvh - 56px);
-    padding: 16px var(--pad) max(14px, env(safe-area-inset-bottom));
-    border-radius: 24px 24px 0 0;
-    border-bottom: 0;
-    background: rgb(22 19 28 / 0.96);
-    backdrop-filter: none;
+    height: min(68svh, 32rem);
+    max-height: calc(100dvh - 3.5rem);
+    padding: var(--space-4) var(--pad) max(var(--space-3), env(safe-area-inset-bottom));
+    border-radius: var(--r-l) var(--r-l) 0 0;
   }
 </style>

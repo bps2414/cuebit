@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
   import { MODES, type Mode } from '../../shared/modes.ts'
-  import { CHAT_REACTIONS, type Snapshot } from '../../shared/types.ts'
+  import type { Snapshot } from '../../shared/types.ts'
   import { unlock } from './audio.ts'
   import Board from './Board.svelte'
   import type ChatType from './Chat.svelte'
@@ -18,6 +18,7 @@
   import Icon from './Icon.svelte'
   import Intro from './Intro.svelte'
   import Outcome, { type Verdict } from './Outcome.svelte'
+  import Reactions from './Reactions.svelte'
   import { isLast, tookPart } from './results.ts'
   import Stage from './Stage.svelte'
 
@@ -136,17 +137,7 @@
             {#if !snap.solo && !desktop.current && crowded}<Hits {snap} />{/if}
           </div>
           {#if !snap.solo && !desktop.current}<div class="enter" style:--after="0.9s"><Board {snap} /></div>{/if}
-          {#if desktop.current}<div class="onward">{@render countdown()}</div>
-          {:else}
-            <Dock>
-              {#if !snap.solo}
-                <div class="reactions" role="group" aria-label="Reagir">
-                  {#each CHAT_REACTIONS as emoji (emoji)}<button onclick={() => game.sendChat(emoji, true)} aria-label="Reagir com {emoji}">{emoji}</button>{/each}
-                </div>
-              {/if}
-              {@render countdown()}
-            </Dock>
-          {/if}
+          {#if desktop.current}<div class="onward">{@render countdown()}</div>{/if}
         {:else}
           <Clock {game} {ask} {startAt} {endsAt} {worth} {steps} />
           {@render choices()}
@@ -162,6 +153,12 @@
           </p>
         {/if}
       </main>
+      {#if answer && !desktop.current}
+        <Dock>
+          {#if !snap.solo}<Reactions {game} />{/if}
+          {@render countdown()}
+        </Dock>
+      {/if}
     {/if}
   </div>
 
@@ -234,7 +231,12 @@
   .reveal .body {
     padding-bottom: 0;
   }
+  /* The dock goes on from where the shade of the cover ends. */
+  .covered .body {
+    --dock-shade: var(--well);
+  }
   .reveal main {
+    padding-bottom: var(--space-3);
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-4);
@@ -245,7 +247,7 @@
   /* Long scoreboards push the title up over the bare cover, so it brings its own shade along. */
   .covered main {
     margin-inline: calc(50% - 50vw);
-    padding: 4rem calc(50vw - 50%) 0;
+    padding: 4rem calc(50vw - 50%) var(--space-3);
     background: linear-gradient(transparent, var(--well-on) 6rem, var(--well));
   }
   .answer {
@@ -265,23 +267,6 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-4);
-  }
-  .reactions {
-    display: grid;
-    grid-template-columns: repeat(5, 1fr);
-    gap: var(--space-2);
-  }
-  .reactions button {
-    min-height: var(--touch);
-    border-radius: var(--r-m);
-    background: var(--lift);
-    font-size: var(--type-lead);
-    text-align: center;
-    transition: transform var(--quick) var(--ease);
-  }
-  .reactions button:active {
-    background: var(--lift-on);
-    transform: scale(0.9);
   }
 
   /* A phone on its side: the clue on one half, the question on the other. */
@@ -309,12 +294,17 @@
     .picture .clue {
       width: 100%;
     }
-    .reveal:not(.covered) .mid {
-      align-self: flex-start;
+    /* The dock goes under both halves. */
+    .reveal:not(.covered) .body {
+      flex-wrap: wrap;
+      align-items: flex-start;
     }
-    .reveal:not(.covered) :global(.dock) {
-      margin-inline: 0;
-      padding-inline: 0;
+    .reveal:not(.covered) .mid,
+    .reveal:not(.covered) main {
+      flex: 1 1 40%;
+    }
+    .reveal .body > :global(.dock) {
+      flex: 1 0 100vw;
     }
   }
 
@@ -360,6 +350,7 @@
     }
     .reveal main {
       gap: var(--space-5);
+      padding-bottom: 0;
     }
     .reveal:is(.covered, .picture) .body {
       display: grid;

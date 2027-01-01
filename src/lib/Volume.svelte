@@ -46,36 +46,36 @@
     align-items: center;
   }
   input {
-    width: 92px;
-    height: 24px;
+    width: 5.75rem;
+    height: var(--touch);
     appearance: none;
     background: none;
     cursor: pointer;
   }
   input::-webkit-slider-runnable-track {
-    height: 4px;
-    border-radius: 2px;
-    background: rgb(255 255 255 / 0.4);
+    height: 0.25rem;
+    border-radius: var(--r-full);
+    background: var(--lift-on);
   }
   input::-moz-range-track {
-    height: 4px;
-    border-radius: 2px;
-    background: rgb(255 255 255 / 0.4);
+    height: 0.25rem;
+    border-radius: var(--r-full);
+    background: var(--lift-on);
   }
   input::-webkit-slider-thumb {
     appearance: none;
-    width: 16px;
-    height: 16px;
-    margin-top: -6px;
+    width: 1rem;
+    height: 1rem;
+    margin-top: -0.375rem;
     border-radius: 50%;
-    background: #fff;
+    background: var(--text);
   }
   input::-moz-range-thumb {
-    width: 16px;
-    height: 16px;
+    width: 1rem;
+    height: 1rem;
     border: 0;
     border-radius: 50%;
-    background: #fff;
+    background: var(--text);
   }
   /* Phones have volume keys. */
   @media (max-width: 700px) {

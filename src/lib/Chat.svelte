@@ -1,9 +1,10 @@
 <script lang="ts">
   import { onDestroy, onMount, tick } from 'svelte'
-  import { CHAT_REACTIONS, type ChatMessage, type Snapshot } from '../../shared/types.ts'
+  import type { ChatMessage, Snapshot } from '../../shared/types.ts'
   import type { Game } from './game.svelte.ts'
   import { roundHue } from './hue.ts'
   import Icon from './Icon.svelte'
+  import Reactions from './Reactions.svelte'
 
   let {
     game,
@@ -45,11 +46,6 @@
     pinned = true
   }
 
-  function react(emoji: string) {
-    game.sendChat(emoji, true)
-    pinned = true
-  }
-
   function grouped(list: ChatMessage[], idx: number) {
     if (idx === 0) return false
     const prev = list[idx - 1]!
@@ -84,7 +80,7 @@
   {#if !inline || onclose}
     <div class="head">
       <div>
-        <strong>Chat da sala</strong>
+        <h2>Chat da sala</h2>
         {#if guessing}<small>Possíveis respostas ficam ocultas</small>{/if}
       </div>
       {#if onclose}
@@ -128,18 +124,14 @@
     </div>
     {#if missed > 0}
       <button class="jump" type="button" onclick={() => scrollToBottom(false)}>
-        {missed === 1 ? '1 nova mensagem' : `${missed} novas mensagens`} ↓
+        {missed === 1 ? '1 nova mensagem' : `${missed} novas mensagens`}
       </button>
     {/if}
   </div>
 
-  <div class="reactions" role="group" aria-label="Reações rápidas">
-    {#each CHAT_REACTIONS as emoji (emoji)}
-      <button type="button" onclick={() => react(emoji)} aria-label="Reagir com {emoji}">{emoji}</button>
-    {/each}
-  </div>
+  <Reactions {game} onreact={() => (pinned = true)} />
 
-  <form class="composer" onsubmit={submit}>
+  <form class="field" onsubmit={submit}>
     <input
       bind:this={input}
       bind:value={game.chatDraft}
@@ -157,7 +149,7 @@
         }
       }}
     />
-    <button class="send" type="submit" disabled={!game.chatDraft.trim()} aria-label="Enviar mensagem">
+    <button class="send icon-btn" type="submit" disabled={!game.chatDraft.trim()} aria-label="Enviar mensagem">
       <Icon name="send" size={18} />
     </button>
   </form>
@@ -169,33 +161,20 @@
     flex-direction: column;
     min-height: 0;
     height: 100%;
-    gap: 10px;
+    gap: var(--space-3);
   }
   .head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
-    padding-bottom: 8px;
-    border-bottom: 1px solid var(--line);
+    gap: var(--space-3);
   }
-  .head strong {
-    display: block;
-    font-size: 1.0625rem;
-    font-weight: 760;
-    line-height: 1.15;
-  }
-  .head small,
+  small,
   .shield {
     display: block;
     color: var(--soft);
-    font-size: 0.8125rem;
-    line-height: 1.25;
-  }
-  .shield {
-    padding: 6px 10px;
-    border-radius: 12px;
-    background: rgb(255 255 255 / 0.06);
+    font-size: var(--type-note);
+    line-height: 1.3;
   }
   .feed-wrap {
     position: relative;
@@ -208,32 +187,31 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
+    overscroll-behavior: contain;
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    padding-right: 4px;
+    gap: var(--space-2);
+    padding-right: var(--space-1);
     scrollbar-width: thin;
   }
   .empty {
-    margin: auto 0;
-    padding: 16px 8px;
+    max-width: 34ch;
+    margin: auto;
     color: var(--soft);
-    font-size: 0.9375rem;
+    font-size: var(--type-support);
     text-align: center;
     text-wrap: balance;
   }
   .sys {
-    margin: 4px 0;
     color: var(--soft);
-    font-size: 0.8125rem;
+    font-size: var(--type-note);
     text-align: center;
-    opacity: 0.8;
   }
   .msg {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    gap: 3px;
+    gap: var(--space-1);
     max-width: 92%;
     contain: layout style;
   }
@@ -242,154 +220,74 @@
     align-items: flex-end;
   }
   .msg.grouped {
-    margin-top: -3px;
+    margin-top: -0.25rem;
   }
   .author {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    padding-left: 2px;
+    gap: var(--space-2);
     color: var(--soft);
-    font-size: 0.8125rem;
-    font-weight: 650;
+    font-size: var(--type-note);
+    font-weight: var(--w-strong);
   }
   .author i {
-    width: 7px;
-    height: 7px;
+    width: 0.5rem;
+    height: 0.5rem;
     border-radius: 50%;
-    background: oklch(0.76 0.16 var(--hue));
+    background: oklch(0.8 0.13 var(--hue));
   }
   .bubble {
-    padding: 7px 12px;
-    border-radius: 16px;
-    border-top-left-radius: 6px;
-    background: rgb(255 255 255 / 0.11);
-    font-size: 0.9375rem;
+    padding: var(--space-2) var(--space-3);
+    border-radius: 0 var(--r-m) var(--r-m) var(--r-m);
+    background: var(--lift);
+    font-size: var(--type-support);
     line-height: 1.32;
     overflow-wrap: anywhere;
   }
+  .msg.grouped .bubble {
+    border-radius: var(--r-m);
+  }
   .msg.me .bubble {
-    border-top-left-radius: 16px;
-    border-top-right-radius: 6px;
-    background: #fff;
+    border-radius: var(--r-m) 0 var(--r-m) var(--r-m);
+    background: var(--text);
     color: var(--ink);
-    font-weight: 520;
   }
   .mask-note {
-    display: inline-block;
-    margin-left: 6px;
-    padding: 1px 6px;
-    border-radius: 8px;
-    background: rgb(16 14 20 / 0.2);
-    font-size: 0.7rem;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
-    vertical-align: middle;
+    margin-left: var(--space-2);
+    font-size: var(--type-note);
+    opacity: 0.76;
   }
-  .msg:not(.me) .mask-note {
-    background: rgb(255 255 255 / 0.14);
-    color: var(--soft);
-  }
-  .msg.react .emoji {
-    font-size: 1.6rem;
-    line-height: 1.1;
-    padding: 2px 4px;
+  .emoji {
+    font-size: var(--type-ask);
+    line-height: 1.2;
   }
   .jump {
     position: absolute;
     left: 50%;
-    bottom: 8px;
+    bottom: var(--space-2);
     transform: translateX(-50%);
-    padding: 5px 12px;
-    border-radius: 99px;
-    background: #fff;
+    min-height: var(--touch);
+    padding: 0 var(--space-4);
+    border-radius: var(--r-full);
+    background: var(--text);
     color: var(--ink);
-    font-size: 0.8125rem;
-    font-weight: 700;
-    box-shadow: 0 8px 20px -6px rgb(0 0 0 / 0.7);
-  }
-  .reactions {
-    display: flex;
-    gap: 6px;
-  }
-  .reactions button {
-    flex: 1;
-    min-height: 36px;
-    border-radius: 14px;
-    background: rgb(255 255 255 / 0.08);
-    text-align: center;
-    font-size: 1.125rem;
-    transition:
-      background-color 0.15s,
-      transform 0.15s var(--ease);
-  }
-  .reactions button:hover {
-    background: rgb(255 255 255 / 0.18);
-  }
-  .reactions button:active {
-    transform: scale(0.92);
-  }
-  .composer {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 4px;
-    border-radius: 24px;
-    background: rgb(0 0 0 / 0.34);
-    border: 1px solid var(--line);
-    transition: border-color 0.2s;
-  }
-  .composer:focus-within {
-    border-color: #fff;
-  }
-  .composer input {
-    flex: 1;
-    min-width: 0;
-    height: 40px;
-    padding: 0 4px 0 14px;
-    border: 0;
-    outline: 0;
-    background: none;
-    /* 16px prevents iOS Safari auto-zoom */
-    font-size: 1rem;
-    caret-color: #fff;
-  }
-  .composer input::placeholder {
-    color: rgb(255 255 255 / 0.62);
-    opacity: 1;
+    font-size: var(--type-support);
+    font-weight: var(--w-bold);
+    white-space: nowrap;
+    box-shadow: var(--shadow-float);
   }
   .send {
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: 40px;
-    height: 40px;
-    border-radius: 50%;
-    background: #fff;
+    width: var(--touch);
+    height: var(--touch);
+    background: var(--text);
     color: var(--ink);
-    transition: opacity 0.15s, transform 0.15s var(--ease);
+  }
+  @media (hover: hover) {
+    .send:hover {
+      background: var(--text);
+    }
   }
   .send:disabled {
     opacity: 0.32;
-  }
-  .send:active:not(:disabled) {
-    transform: scale(0.94);
-  }
-  .compact .bubble {
-    padding: 6px 10px;
-    font-size: 0.875rem;
-  }
-  .compact .reactions button {
-    min-height: 32px;
-    font-size: 1rem;
-  }
-  .compact .composer input {
-    height: 36px;
-    font-size: 0.9375rem;
-  }
-  .compact .send {
-    width: 36px;
-    height: 36px;
   }
 </style>

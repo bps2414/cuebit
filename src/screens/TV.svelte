@@ -45,7 +45,7 @@
   const speed = $derived(speedOf(mode, snap.settings.speed))
   const worth = $derived(q ? q.value : r && speed !== 'off' ? valueAt(game.now - startAt, endsAt - startAt, speed, r.twist.ask) : 0)
 
-  const { ranking, tie } = $derived(standings(snap))
+  const { ranking, tie, placeOf } = $derived(standings(snap))
   const gathered = $derived(snap.players.filter((p) => p.on || p.away))
   const first = $derived(ranking[0])
   const playing = $derived(stillIn(snap))
@@ -226,7 +226,7 @@
         {#if ranking.length > 1}
           <ol class="podium">
             {#each podium as p (p.n)}
-              {const place = $derived(ranking.indexOf(p))}
+              {const place = $derived(placeOf(p))}
               <li class={`p${place}`}>
                 <Who n={p.n} name={p.name} />
                 <strong>{p.name}</strong>

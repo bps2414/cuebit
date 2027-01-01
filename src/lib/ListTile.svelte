@@ -29,47 +29,47 @@
   .tile {
     display: block;
     width: 100%;
-    border-radius: 12px;
+    border-radius: var(--r-s);
   }
   .art {
     position: relative;
     display: block;
     aspect-ratio: 1;
-    margin-bottom: 9px;
-    border-radius: 12px;
-    background: #000;
-    box-shadow: 0 10px 24px -10px rgb(0 0 0 / 0.55);
+    margin-bottom: var(--space-2);
+    border-radius: var(--r-s);
+    background: var(--ink);
+    box-shadow: var(--shadow-float);
   }
   img {
     width: 100%;
     height: 100%;
     object-fit: cover;
     border-radius: inherit;
-    /* Opacity over #000 is mathematically identical to brightness(0.8) without creating GPU filter passes. */
+    /* Opacity over a dark ground looks like a darker picture, without a GPU filter pass. */
     opacity: 0.8;
-    transition: opacity 0.45s var(--ease);
+    transition: opacity var(--show) var(--ease);
   }
   .tile:hover img,
   .on img {
     opacity: 1;
   }
   .on .art {
-    outline: 3px solid #fff;
-    outline-offset: 2px;
+    outline: 0.1875rem solid var(--text);
+    outline-offset: 0.125rem;
   }
   .mark {
     position: absolute;
-    right: 8px;
-    bottom: 8px;
+    right: var(--space-2);
+    bottom: var(--space-2);
     display: grid;
     place-items: center;
-    width: 30px;
-    height: 30px;
+    width: 1.875rem;
+    height: 1.875rem;
     border-radius: 50%;
-    background: #fff;
+    background: var(--text);
     color: var(--ink);
     transform: scale(0);
-    transition: transform 0.35s var(--ease);
+    transition: transform var(--quick) var(--ease);
   }
   .on .mark {
     transform: none;
@@ -80,13 +80,13 @@
     -webkit-line-clamp: 2;
     line-clamp: 2;
     overflow: hidden;
-    font-weight: 650;
+    font-weight: var(--w-strong);
     line-height: 1.22;
     overflow-wrap: anywhere;
   }
   small {
     color: var(--soft);
-    font-size: 0.875rem;
+    font-size: var(--type-note);
   }
   .remove {
     position: absolute;
@@ -94,14 +94,14 @@
     right: 0;
     display: grid;
     place-items: center;
-    width: 44px;
-    height: 44px;
+    width: var(--touch);
+    height: var(--touch);
   }
   .remove :global(svg) {
-    padding: 5px;
-    width: 28px;
-    height: 28px;
+    padding: 0.3125rem;
+    width: 1.75rem;
+    height: 1.75rem;
     border-radius: 50%;
-    background: rgb(0 0 0 / 0.62);
+    background: var(--well-on);
   }
 </style>

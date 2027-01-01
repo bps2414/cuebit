@@ -20,33 +20,33 @@
   }
   legend {
     padding: 0;
-    margin-bottom: 8px;
+    margin-bottom: var(--space-2);
     color: var(--soft);
-    font-size: 0.9375rem;
+    font-size: var(--type-support);
   }
   div {
     display: inline-flex;
-    padding: 4px;
-    border-radius: 24px;
-    background: rgb(0 0 0 / 0.3);
+    padding: var(--space-1);
+    border-radius: var(--r-l);
+    background: var(--well);
   }
   button {
-    min-width: 46px;
-    height: 42px;
-    padding: 0 12px;
-    border-radius: 20px;
+    min-width: 2.875rem;
+    min-height: 2.625rem;
+    padding: 0 var(--space-3);
+    border-radius: var(--r-m);
     text-align: center;
-    font-weight: 650;
+    font-weight: var(--w-strong);
     white-space: nowrap;
-    transition: background-color 0.2s;
+    transition: background-color var(--quick);
   }
   @media (hover: hover) {
     button:hover {
-      background: var(--fill);
+      background: var(--lift);
     }
   }
   button[aria-pressed='true'] {
-    background: #fff;
+    background: var(--text);
     color: var(--ink);
   }
   /* Phones: the whole width, in equal parts big enough for a thumb. */
@@ -61,8 +61,8 @@
     }
     button {
       min-width: 0;
-      height: 48px;
-      padding: 0 4px;
+      min-height: 3rem;
+      padding: 0 var(--space-1);
     }
   }
 </style>

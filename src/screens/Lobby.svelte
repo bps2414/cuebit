@@ -5,9 +5,14 @@
   import { isQuiz, MODES } from '../../shared/modes.ts'
   import AddList from '../lib/AddList.svelte'
   import { getFeatured, listName } from '../lib/api.ts'
+  import Badge from '../lib/Badge.svelte'
   import Chat from '../lib/Chat.svelte'
+  import ChatButton from '../lib/ChatButton.svelte'
   import Countdown from '../lib/Countdown.svelte'
+  import Desk from '../lib/Desk.svelte'
   import { desktop } from '../lib/device.svelte.ts'
+  import Dock from '../lib/Dock.svelte'
+  import FitTitle from '../lib/FitTitle.svelte'
   import { formatList } from '../lib/format.ts'
   import type { Game } from '../lib/game.svelte.ts'
   import Icon from '../lib/Icon.svelte'
@@ -16,6 +21,7 @@
   import { settingsLine } from '../lib/settings.ts'
   import SettingsPicker from '../lib/SettingsPicker.svelte'
   import Sheet from '../lib/Sheet.svelte'
+  import Shelf from '../lib/Shelf.svelte'
   import Who from '../lib/Who.svelte'
   import { loadLists, saveLists } from '../lib/store.ts'
   import Volume from '../lib/Volume.svelte'
@@ -112,27 +118,29 @@
 <svelte:window onkeydown={keys} />
 
 {#snippet volume()}
-  {#if snap.tvAudio}<span class="tv-audio"><Icon name="tv" size={18} /> Só na TV</span>
+  {#if snap.tvAudio}<span class="tv-audio"><Icon name="tv" size={18} />Só na TV</span>
   {:else if quiz}<Volume on={game.hears(snap)} onswitch={(on) => game.setSound(on)} />{/if}
 {/snippet}
+{#snippet roomCode()}<FitTitle text={snap.code} label="Código da sala: {snap.code.split('').join(' ')}" />{/snippet}
 {#snippet invite()}
   <div class="invite">
-    <div>
-      <h1 aria-label="Código da sala: {snap.code.split('').join(' ')}">{snap.code}</h1>
-      <p>Compartilhe o código ou o link para chamar a galera.</p>
-      <button class="btn main" onclick={() => share(link)}><Icon name="share" size={20} />{copied === link ? 'Link copiado' : 'Mandar o link'}</button>
-      {#if onreview}<button class="btn" onclick={onreview}>Ver último resultado</button>{/if}
-      <details>
-        <summary><Icon name="tv" size={20} />Modo TV</summary>
-        {@render tvHelp()}
-      </details>
+    {@render roomCode()}
+    <div class="ways">
+      <div class="qr" role="img" aria-label="QR code do link da sala">{@html qr}</div>
+      <div>
+        <p>Mostre o QR code ou mande o link pra galera.</p>
+        <button class="btn main" onclick={() => share(link)}><Icon name="share" size={20} />{copied === link ? 'Link copiado' : 'Convidar'}</button>
+      </div>
     </div>
-    <div class="qr" role="img" aria-label="QR code do link da sala">{@html qr}</div>
+    <div class="ways">
+      <button class="btn" onclick={() => (sheet = 'tv')}><Icon name="tv" size={20} />TV</button>
+      {#if onreview}<button class="btn" onclick={onreview}>Último resultado</button>{/if}
+    </div>
   </div>
 {/snippet}
 {#snippet tvHelp()}
   <div class="tv-help">
-        <p>Na TV, abra {location.host}, digite <b>{snap.code}</b> e escolha <b>Sou a TV</b>. Ou envie o link direto.</p>
+    <p>Na TV, abra {location.host}, digite <b>{snap.code}</b> e escolha <b>Sou a TV</b>. Ou envie o link direto.</p>
         {#if snap.settings.mode === 'sabotagem'}
           <p>Na Sabotagem cada um ouve um trecho diferente no próprio aparelho.</p>
         {:else}
@@ -182,9 +190,7 @@
   <section>
     <h2>Sua playlist</h2>
     <AddList onadd={add} />
-    <ul class="shelf">
-      {#each shelf as l (l.id)}<ListTile list={l} on={owns(l.id)} onpick={() => toggle(l)} />{/each}
-    </ul>
+    <Shelf>{#each shelf as l (l.id)}<ListTile list={l} on={owns(l.id)} onpick={() => toggle(l)} />{/each}</Shelf>
     {#if shelfState === 'loading'}<p class="none">Carregando as playlists prontas…</p>
     {:else if shelfState === 'failed'}
       <p class="none">As playlists prontas não carregaram.</p>
@@ -192,8 +198,7 @@
     {/if}
   </section>
 {/snippet}
-{#snippet dock()}
-  <div class="dock">
+{#snippet agree()}
     {#if snap.until}<Countdown {game} {snap} text="Começa" />
     {:else}<p aria-live="polite">
       {#if block}{block}
@@ -205,63 +210,45 @@
     <button class={['btn', { main: !me.ready }]} disabled={!!block && !me.ready} onclick={() => game.act({ t: 'agree', on: !me.ready })}>
       {#if me.ready}Mudei de ideia{:else}<Icon name="check" size={20} />Estou pronto{/if}
     </button>
-  </div>
 {/snippet}
 
 {#if desktop.current}
-  <div class="desk">
-    <main>
-      <div class="top">
-        <button class="icon-btn" onclick={() => go('/')} aria-label="Sair da sala"><Icon name="back" /></button>
-        <p>Combinem a categoria e o modo. Tudo que alguém muda aparece pra todos.</p>
-        {@render volume()}
-      </div>
-      <ModePicker room value={snap.settings.mode} onpick={(mode) => change({ mode })} />
-      {#if !quiz}{@render playlists()}{/if}
-      <SettingsPicker value={snap.settings} room onset={change} />
-    </main>
-    <aside aria-label="Sala">
+  <Desk label="Sala" fixed={game.chatOpen} foot={agree}>
+    <div class="top">
+      <button class="icon-btn" onclick={() => go('/')} aria-label="Sair da sala"><Icon name="back" /></button>
+      <p>Combinem a categoria e o modo. Tudo que alguém muda aparece pra todos.</p>
+      {@render volume()}
+    </div>
+    <ModePicker room value={snap.settings.mode} onpick={(mode) => change({ mode })} />
+    {#if !quiz}{@render playlists()}{/if}
+    <SettingsPicker value={snap.settings} room onset={change} />
+    {#snippet top()}
       <div class="tabs" role="tablist" aria-label="Painel da sala">
         <button role="tab" aria-selected={!game.chatOpen} onclick={() => game.setChatOpen(false)}>Sala</button>
-        <button role="tab" aria-selected={game.chatOpen} onclick={() => game.setChatOpen(true)}>
-          <Icon name="chat" size={18} />
-          Chat
-          {#if game.chatUnread > 0}<span class="badge num">{game.chatUnread > 9 ? '9+' : game.chatUnread}</span>{/if}
-        </button>
+        <button role="tab" aria-selected={game.chatOpen} onclick={() => game.setChatOpen(true)}>Chat <Badge count={game.chatUnread} /></button>
       </div>
-      {#if game.chatOpen}
-        <div class="chat-pane">
-          <Chat {game} {snap} inline />
-        </div>
-      {:else}
-        <div class="setup">
-          {@render invite()}
-          {@render everyone()}
-        </div>
-      {/if}
-      {@render dock()}
-    </aside>
-  </div>
+    {/snippet}
+    {#snippet side()}
+      {#if game.chatOpen}<Chat {game} {snap} inline />
+      {:else}{@render invite()}{@render everyone()}{/if}
+    {/snippet}
+  </Desk>
 {:else}
   <div class="lobby">
     <header>
-      <div class="bar-top">
+      <div class="bar">
         <button class="icon-btn" onclick={() => go('/')} aria-label="Sair da sala"><Icon name="back" /></button>
         <span class="gap"></span>
         {@render volume()}
-        <button class="chat-pill" onclick={() => game.setChatOpen(true)} aria-label="Abrir chat da sala">
-          <Icon name="chat" size={19} />
-          <span>Chat</span>
-          {#if game.chatUnread > 0}<span class="badge num">{game.chatUnread > 9 ? '9+' : game.chatUnread}</span>{/if}
-        </button>
+        <ChatButton {game} />
       </div>
-      <h1 aria-label="Código da sala: {snap.code.split('').join(' ')}">{snap.code}</h1>
+      {@render roomCode()}
       <div class="calls">
         <button class="btn main" onclick={() => share(link)}><Icon name="share" size={20} />{copied === link ? 'Link copiado' : 'Convidar'}</button>
         <button class="btn" onclick={() => (sheet = 'qr')}>QR code</button>
         <button class="btn" onclick={() => (sheet = 'tv')}><Icon name="tv" size={20} />TV</button>
       </div>
-      {#if onreview}<button class="btn last" onclick={onreview}>Ver último resultado</button>{/if}
+      {#if onreview}<button class="btn last" onclick={onreview}>Último resultado</button>{/if}
     </header>
     <main>
       {@render everyone()}
@@ -275,7 +262,11 @@
       </section>
       {#if !quiz}{@render playlists()}{/if}
     </main>
-    <Sheet bind:open={() => sheet === 'qr', () => (sheet = '')} title="Entrar na sala {snap.code}">
+    <Dock>{@render agree()}</Dock>
+  </div>
+{/if}
+
+<Sheet bind:open={() => sheet === 'qr', () => (sheet = '')} title="Entrar na sala {snap.code}">
       <div class="qr big" role="img" aria-label="QR code do link da sala">{@html qr}</div>
       <p class="under">Aponte a câmera do outro celular pra cá.</p>
     </Sheet>
@@ -283,360 +274,221 @@
     <Sheet bind:open={() => sheet === 'settings', () => (sheet = '')} title="Ajustes da partida">
       <SettingsPicker value={snap.settings} room onset={change} />
     </Sheet>
-    {@render dock()}
-  </div>
-{/if}
 
 <style>
   .lobby {
-    max-width: 1120px;
-    margin: 0 auto;
+    --dock-pad: var(--pad);
+    display: flex;
+    flex-direction: column;
+    min-height: 100svh;
+    padding-inline: max(0px, 50vw - 22.5rem);
+    overflow-x: clip;
   }
   header {
-    padding: max(12px, env(safe-area-inset-top)) var(--pad) 0;
+    container-type: inline-size;
+    padding: max(var(--space-1), env(safe-area-inset-top)) var(--pad) var(--space-6);
   }
-  .bar-top {
+  .bar {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-  }
-  .bar-top > .icon-btn {
-    margin-left: -12px;
+    margin: 0 -0.75rem var(--space-3);
   }
   .gap {
     flex: 1;
   }
-  .tv-audio { display: flex; align-items: center; gap: 6px; white-space: nowrap }
-  .chat-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    min-height: 44px;
-    padding: 0 14px;
-    border-radius: 22px;
-    background: var(--fill-up);
-    font-weight: 700;
-    font-size: 0.9375rem;
-  }
-  .chat-pill:hover {
-    background: rgb(255 255 255 / 0.25);
-  }
-  .badge {
-    display: inline-grid;
-    place-items: center;
-    min-width: 20px;
-    height: 20px;
-    padding: 0 6px;
-    border-radius: 99px;
-    background: #fff;
-    color: var(--ink);
-    font-size: 0.75rem;
-    font-weight: 800;
-  }
-  .invite {
+  .tv-audio {
     display: flex;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: 24px;
-    margin: 12px 0 44px;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--soft);
+    font-size: var(--type-support);
+    white-space: nowrap;
   }
   .calls {
     display: flex;
-    gap: 8px;
-    margin: 14px 0 0;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin-top: var(--space-4);
   }
   .calls .btn {
     flex: 1 1 auto;
-    min-height: 52px;
-    padding: 0 1em;
+    padding: 0 var(--space-3);
   }
   .last {
     width: 100%;
-    margin-top: 8px;
-  }
-  .rules {
-    margin-top: 10px;
-  }
-  .lobby header {
-    margin-bottom: 32px;
-  }
-  .qr.big {
-    display: block;
-    width: min(100%, 320px);
-    margin: 4px auto 14px;
-  }
-  .under {
-    text-align: center;
-    color: var(--soft);
-  }
-  .tv-help p + p {
-    margin-top: 10px;
-  }
-  .tv-help .btn {
-    margin: 18px 12px 0 0;
-  }
-  .invite > div:first-child { min-width: 0; overflow-wrap: anywhere }
-  h1 {
-    margin-left: -0.04em;
-    font-size: clamp(4rem, 22vw, 6rem);
-    font-weight: 880;
-    font-stretch: 100%;
-    line-height: 0.95;
-  }
-  .invite p {
-    max-width: 34ch;
-    margin: 12px 0 20px;
-    font-size: 1.0625rem;
-  }
-  .qr {
-    display: none;
-    flex: none;
-    width: 176px;
-    padding: 8px;
-    border-radius: 16px;
-    background: #fff;
-  }
-  .qr :global(svg) {
-    display: block;
-    width: 100%;
-    height: auto;
+    margin-top: var(--space-2);
   }
   main {
     display: grid;
-    gap: 40px;
-    padding: 0 var(--pad) 48px;
-  }
-  main > :global(section) {
-    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-6);
+    padding: 0 var(--pad) var(--space-6);
   }
   h2 {
-    margin-bottom: 14px;
+    margin-bottom: var(--space-3);
   }
-  .people {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
-    gap: 30px 40px;
+  .rules {
+    margin-top: var(--space-2);
   }
   .people > li {
-    min-width: 0;
+    border-bottom: 1px solid var(--line);
   }
   .off {
-    opacity: 0.6;
+    opacity: 0.55;
   }
   .who {
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding-bottom: 10px;
-    border-bottom: 1px solid var(--line);
+    gap: var(--space-3);
+    min-height: 3.25rem;
   }
   .who strong {
     flex: 1;
     min-width: 0;
-    font-size: 1.1875rem;
-    font-weight: 750;
+    font-weight: var(--w-bold);
     overflow-wrap: anywhere;
   }
   .who > span:last-child {
     display: inline-flex;
+    flex: none;
     align-items: center;
-    gap: 4px;
+    gap: var(--space-1);
     color: var(--soft);
+    font-size: var(--type-support);
   }
   .who > .ready:last-child {
     color: var(--right);
-    font-weight: 650;
+    font-weight: var(--w-strong);
   }
   .list {
     display: flex;
     align-items: center;
-    gap: 14px;
-    padding-top: 14px;
+    gap: var(--space-3);
+    min-height: 3.5rem;
+    padding-bottom: var(--space-3);
   }
   .strip {
     display: flex;
     flex: none;
   }
   .strip img {
-    border-radius: 7px;
-    box-shadow: 0 3px 10px -2px rgb(0 0 0 / 0.5);
+    width: 2.75rem;
+    height: 2.75rem;
+    border-radius: var(--r-s);
   }
   .strip img + img {
-    margin-left: -38px;
+    margin-left: -2rem;
   }
   .list a {
     flex: 1;
+    align-content: center;
+    min-height: var(--touch);
     min-width: 0;
-    font-weight: 650;
+    font-weight: var(--w-strong);
     line-height: 1.25;
     text-decoration: none;
     overflow-wrap: anywhere;
   }
-  .list a:hover {
-    text-decoration: underline;
+  @media (hover: hover) {
+    .list a:hover {
+      text-decoration: underline;
+    }
   }
   .list small {
     display: block;
     color: var(--soft);
-    font-size: 0.9375rem;
-    font-weight: 450;
-  }
-  .invite .btn {
-    margin: 0 6px 8px 0;
-  }
-  summary {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: fit-content;
-    padding: 10px 0;
-    font-weight: 700;
-    cursor: pointer;
-  }
-  .tv-help a { display: inline-block; padding: 12px 0 }
-  .retry {
-    margin-top: 12px;
+    font-size: var(--type-support);
+    font-weight: var(--w-text);
   }
   .none {
-    padding-top: 14px;
+    padding-bottom: var(--space-3);
     color: var(--soft);
+    font-size: var(--type-support);
   }
-  .shelf {
+  .retry {
+    margin-top: var(--space-3);
+  }
+  .qr {
+    flex: none;
+    width: 8rem;
+    padding: var(--space-1);
+    border-radius: var(--r-s);
+    background: var(--text);
+  }
+  .qr :global(svg) {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  .qr.big {
+    width: min(100%, 20rem);
+    margin: 0 auto var(--space-4);
+  }
+  .under {
+    color: var(--soft);
+    text-align: center;
+  }
+  .tv-help {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(124px, 28vw), 1fr));
-    gap: 20px 14px;
-    margin-top: 22px;
+    gap: var(--space-3);
   }
-  .lobby .shelf {
-    grid-template-columns: none;
-    grid-template-rows: auto auto;
-    grid-auto-flow: column;
-    grid-auto-columns: min(31vw, 150px);
-    gap: 16px 12px;
-    margin: 18px calc(var(--pad) * -1) 0;
-    padding: 5px var(--pad);
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    scroll-padding-inline: var(--pad);
-    scroll-snap-type: x proximity;
-    scrollbar-width: none;
-  }
-  .lobby .shelf > :global(li) {
-    scroll-snap-align: start;
-  }
-  .dock {
-    position: sticky;
-    bottom: 0;
-    z-index: 2;
-    display: grid;
-    gap: 12px;
-    padding: 14px var(--pad) max(16px, env(safe-area-inset-bottom));
-    background: rgb(16 14 20 / 0.88);
-    backdrop-filter: blur(10px) saturate(1.4);
-  }
-  @media (min-width: 720px) {
-    .qr {
-      display: block;
-    }
-    .dock {
-      grid-template-columns: 1fr auto;
-      align-items: center;
-    }
+  .tv-help a {
+    padding: var(--space-3) 0;
+    text-align: center;
   }
 
-  /* Desktop: what to play on the left, the room and its people always in sight on the right. */
-  .desk {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 400px;
-    max-width: 1760px;
-    margin: 0 auto;
-  }
-  .desk main {
-    align-content: start;
-    gap: 40px;
-    padding: 28px 48px 64px;
-  }
+  /* Desktop */
   .top {
     display: flex;
     align-items: center;
-    gap: 12px;
-    margin-left: -12px;
+    gap: var(--space-3);
+    margin-left: -0.75rem;
     color: var(--soft);
   }
-  .desk .shelf {
-    grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
-    gap: 24px 18px;
-  }
-  .desk aside {
-    position: sticky;
-    top: 0;
-    display: flex;
-    flex-direction: column;
-    height: 100svh;
-    background: rgb(16 14 20 / 0.5);
+  .top p {
+    flex: 1;
   }
   .tabs {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 4px;
-    margin: 20px 24px 0;
-    padding: 4px;
-    border-radius: 18px;
-    background: rgb(255 255 255 / 0.08);
+    margin: var(--space-5) var(--inset) var(--space-4);
+    padding: var(--space-1);
+    border-radius: var(--r-l);
+    background: var(--well);
   }
   .tabs button {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 7px;
-    min-height: 40px;
-    border-radius: 14px;
-    font-weight: 700;
+    gap: var(--space-2);
+    min-height: 2.625rem;
+    border-radius: var(--r-m);
     color: var(--soft);
-    transition: background-color 0.2s, color 0.2s;
+    font-weight: var(--w-bold);
+    transition: background-color var(--quick);
   }
   .tabs button[aria-selected='true'] {
-    background: #fff;
+    background: var(--text);
     color: var(--ink);
   }
-  .tabs button[aria-selected='true'] .badge {
-    background: var(--ink);
-    color: #fff;
+  .invite {
+    container-type: inline-size;
+    display: grid;
+    gap: var(--space-4);
+    margin: var(--space-2) 0 var(--space-6);
   }
-  .chat-pane {
+  .ways {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3) var(--space-4);
+  }
+  .ways > .btn {
     flex: 1;
-    min-height: 0;
-    padding: 16px 24px 18px;
+    padding: 0 var(--space-3);
   }
-  .setup {
-    flex: 1;
-    min-height: 0;
-    padding: 24px 28px 28px;
-    overflow-y: auto;
-    scrollbar-width: thin;
-  }
-  .desk .invite {
-    align-items: flex-start;
-    gap: 16px;
-    margin: 0 0 36px;
-  }
-  .desk h1 {
-    font-size: 4rem;
-  }
-  .desk .invite p {
-    margin: 10px 0 16px;
-    font-size: 1rem;
-  }
-  .desk .qr {
-    width: 128px;
-  }
-  .desk .dock {
-    position: static;
-    grid-template-columns: 1fr;
-    padding: 16px 28px 24px;
-    background: none;
-    backdrop-filter: none;
-    border-top: 1px solid var(--line);
+  .ways p {
+    margin-bottom: var(--space-3);
+    color: var(--soft);
+    font-size: var(--type-support);
   }
 </style>

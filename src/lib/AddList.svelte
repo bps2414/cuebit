@@ -1,7 +1,6 @@
 <script lang="ts">
   import type { ListSummary } from '../../shared/types.ts'
   import { importList } from './api.ts'
-  import Icon from './Icon.svelte'
   let { onadd }: { onadd: (l: ListSummary) => void } = $props()
   let url = $state('')
   let busy = $state(false)
@@ -35,15 +34,18 @@
       onpaste={() => setTimeout(add)}
     />
     <button class="btn" disabled={busy || !url.trim()}>
-      {#if busy}Lendo…{:else}<Icon name="plus" size={20} /> Colocar{/if}
+      {#if busy}Lendo…{:else}Colocar{/if}
     </button>
   </div>
   {#if error}<p role="alert">{error}</p>{/if}
 </form>
 
 <style>
+  input::placeholder {
+    text-overflow: ellipsis;
+  }
   p {
-    margin: 10px 16px 0;
+    margin: var(--space-2) var(--space-4) 0;
     color: var(--wrong);
   }
 </style>

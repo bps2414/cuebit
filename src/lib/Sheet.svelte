@@ -29,22 +29,22 @@
 <style>
   dialog {
     width: 100%;
-    max-width: 560px;
+    max-width: 35rem;
     max-height: 88dvh;
     margin: auto auto 0;
     padding: 0;
     border: 0;
-    border-radius: 24px 24px 0 0;
-    background: #1c1922;
-    color: #fff;
+    border-radius: var(--r-l) var(--r-l) 0 0;
+    background: var(--panel);
+    color: var(--text);
     overflow: hidden;
     overscroll-behavior: contain;
     transition:
-      transform 0.32s var(--ease),
-      overlay 0.32s allow-discrete;
+      transform var(--show) var(--ease),
+      overlay var(--show) allow-discrete;
   }
   dialog::backdrop {
-    background: rgb(16 14 20 / 0.68);
+    background: var(--scrim);
   }
   @starting-style {
     dialog[open] {
@@ -59,23 +59,23 @@
   .head {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--space-2);
     flex: none;
-    padding: 14px 10px 10px var(--pad);
+    padding: var(--space-3) var(--space-3) var(--space-2) var(--pad);
   }
   .head h2 {
     flex: 1;
   }
   .body {
     min-height: 0;
-    padding: 6px var(--pad) max(24px, env(safe-area-inset-bottom));
+    padding: var(--space-2) var(--pad) max(var(--space-5), env(safe-area-inset-bottom));
     overflow-y: auto;
     overscroll-behavior: contain;
   }
   @media (min-width: 1024px) {
     dialog {
       margin: auto;
-      border-radius: 24px;
+      border-radius: var(--r-l);
     }
   }
 </style>

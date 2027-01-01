@@ -53,7 +53,7 @@
     {#each Object.entries(topics) as [name, topic] (name)}
       <button type="button" aria-pressed={category === name} onclick={() => change(name)}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d={topic.path} /></svg>
-        {name}
+        {name.replace(' e ', '\u00a0e ')}
       </button>
     {/each}
   </div>
@@ -132,30 +132,31 @@
 <style>
   .topics {
     display: flex;
+    gap: clamp(0rem, 2vw - 0.4rem, var(--space-1));
+    margin-bottom: var(--space-4);
     border-bottom: 1px solid var(--line);
-    gap: 4px;
-    margin-bottom: 18px;
   }
   .topics button {
     /* The longest names take more room, and two lines; the icons stay level. */
     flex: 1 1 auto;
-    width: min-content;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 6px;
-    min-height: 72px;
-    padding: 8px 2px;
+    gap: var(--space-2);
+    width: min-content;
+    min-height: 4.5rem;
+    padding: var(--space-2) 0;
+    border-bottom: 0.1875rem solid transparent;
+    color: var(--soft);
+    font-size: var(--type-note);
+    font-weight: var(--w-strong);
     line-height: 1.2;
     text-align: center;
-    font-size: clamp(0.75rem, 3.4vw, 1rem);
-    font-weight: 660;
-    color: var(--soft);
-    border-bottom: 3px solid transparent;
   }
   .topics svg {
-    width: 24px;
-    height: 24px;
+    flex: none;
+    width: 1.5rem;
+    height: 1.5rem;
     fill: none;
     stroke: currentColor;
     stroke-width: 1.8;
@@ -163,67 +164,95 @@
     stroke-linejoin: round;
   }
   .topics button[aria-pressed='true'] {
-    color: var(--accent);
     border-color: currentColor;
+    color: var(--accent);
   }
-  @media (hover: hover) { .topics button:hover { background: var(--fill) } }
+  @media (hover: hover) {
+    .topics button:hover {
+      background: var(--lift);
+    }
+  }
   .current .title {
     color: var(--accent);
-    font-size: 1.5rem;
-    font-weight: 750;
+    font-size: var(--type-ask);
+    font-weight: var(--w-bold);
     line-height: 1.2;
     letter-spacing: -0.02em;
   }
-  .current small { margin-top: 5px }
-  .current .foco { filter: none }
+  .current small {
+    margin-top: var(--space-1);
+  }
+  .current .foco {
+    filter: none;
+  }
   .row-btn .swap {
     display: inline-flex;
     flex: none;
     align-items: center;
-    gap: 2px;
-    font-weight: 700;
+    gap: var(--space-1);
+    font-weight: var(--w-bold);
   }
-  .modes { margin: 4px calc(var(--pad) * -1) 0 }
+  .modes {
+    margin: var(--space-1) calc(var(--pad) * -1) 0;
+  }
   .modes button {
     display: grid;
     grid-template-columns: 1fr auto;
-    gap: 2px 12px;
+    gap: 0.125rem var(--space-3);
     align-items: center;
     width: 100%;
-    min-height: 64px;
-    padding: 11px var(--pad);
+    min-height: 4rem;
+    padding: var(--space-3) var(--pad);
   }
-  .modes button:active { background: var(--fill) }
-  .modes button[aria-pressed='true'] { background: var(--fill-up) }
-  .modes .title { font-size: 1.1875rem; font-weight: 720; line-height: 1.25 }
-  .modes small { grid-column: 1 / -1; color: var(--soft); font-size: .9375rem; line-height: 1.35 }
+  .modes button:active {
+    background: var(--lift);
+  }
+  .modes button[aria-pressed='true'] {
+    background: var(--lift);
+  }
+  .modes .title {
+    font-size: var(--type-lead);
+    font-weight: var(--w-bold);
+    line-height: 1.25;
+  }
+  .modes small {
+    grid-column: 1 / -1;
+    color: var(--soft);
+    font-size: var(--type-support);
+    line-height: 1.35;
+  }
   .modes em {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: var(--space-1);
     color: var(--soft);
-    font-size: .875rem;
+    font-size: var(--type-note);
     font-style: normal;
   }
   .explore {
     display: flex;
     align-items: center;
-    gap: 6px;
-    min-height: 44px;
-    font-weight: 650;
+    gap: var(--space-2);
+    min-height: var(--touch);
     color: var(--accent);
+    font-weight: var(--w-strong);
   }
-  .featured.names { display: flex; gap: 4px 22px }
-  .featured.names button { font-size: clamp(1.3rem, 4vw, 1.875rem) }
-  .names button :global(svg) { margin-left: 5px }
-  .about { margin-top: 12px }
-  details { color: var(--soft); font-size: .8125rem }
-  summary { width: fit-content; padding: 12px 0; cursor: pointer }
-  details p { max-width: 60ch }
-  .tmdb { display: inline-block; padding: 12px 0 }
-  .tmdb img { display: block }
-  @media (min-width: 1200px) {
-    .topics button { flex-direction: row; gap: 9px; min-height: 56px }
+  details {
+    color: var(--soft);
+    font-size: var(--type-note);
+  }
+  summary {
+    width: fit-content;
+    min-height: var(--touch);
+    align-content: center;
+    cursor: pointer;
+  }
+  details p {
+    max-width: 60ch;
+  }
+  .tmdb {
+    display: inline-block;
+    padding: var(--space-3) 0;
   }
   .top {
     display: flex;
@@ -231,46 +260,83 @@
     justify-content: space-between;
   }
   .draw {
-    min-height: 44px;
-    padding: 0 4px;
-    font-weight: 650;
+    min-height: var(--touch);
+    padding: 0 var(--space-1);
+    font-weight: var(--w-strong);
     text-decoration: underline;
     text-underline-offset: 0.22em;
   }
   h3 {
-    margin-top: 18px;
+    margin-top: var(--space-4);
     color: var(--soft);
-    font-size: 0.9375rem;
-    font-weight: 450;
+    font-size: var(--type-support);
+    font-weight: var(--w-text);
   }
   .names {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0 20px;
+    display: grid;
+    justify-items: start;
   }
   .names button {
-    min-height: 44px;
-    font-size: clamp(1.5rem, 6.4vw, 1.875rem);
-    font-weight: 750;
+    min-height: 2.375rem;
+    color: var(--soft);
+    font-size: var(--type-lead);
+    font-weight: var(--w-bold);
     line-height: 1.2;
     letter-spacing: -0.02em;
-    color: rgb(255 255 255 / 0.62);
-    transition: color 0.2s;
+    transition: color var(--quick);
+  }
+  .names button :global(svg) {
+    margin-left: var(--space-1);
   }
   .names button:hover {
-    color: rgb(255 255 255 / 0.85);
+    color: var(--text);
   }
   .names button[aria-pressed='true'] {
     color: var(--accent);
     text-decoration: underline;
-    text-decoration-thickness: 3px;
+    text-decoration-thickness: 0.1875rem;
     text-underline-offset: 0.22em;
+  }
+  .featured {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-5);
+  }
+  .featured button {
+    font-size: var(--type-gain);
+  }
+  .groups {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12.5rem), 1fr));
+    gap: 0 var(--space-5);
+  }
+  .about {
+    max-width: 72ch;
+    min-height: 3em;
+    margin-top: var(--space-3);
+    color: var(--soft);
+  }
+  .about span {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    margin-left: var(--space-2);
+    color: var(--text);
+    vertical-align: bottom;
+  }
+  @media (min-width: 1024px) {
+    .topics button {
+      flex-direction: row;
+      justify-content: center;
+      min-height: 3.5rem;
+      font-size: var(--type-support);
+    }
   }
   span {
     display: inline-block;
-    transition: filter 0.5s var(--ease);
+    transition: filter var(--show) var(--ease);
   }
-  /* Each name is set the way its mode plays. */
+  /* design off: each name is set the way its mode plays. */
   .banco {
     font-stretch: 115%;
     font-weight: 800;
@@ -355,35 +421,5 @@
     font-stretch: 125%;
     transform: rotate(3deg);
   }
-  .about {
-    max-width: 46ch;
-    min-height: 3em;
-    color: var(--soft);
-  }
-  .about span {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    margin-left: 6px;
-    color: #fff;
-    vertical-align: bottom;
-  }
-  @media (min-width: 1024px) {
-    .groups {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
-      gap: 0 28px;
-    }
-    .names {
-      display: grid;
-      justify-items: start;
-    }
-    .names button {
-      min-height: 38px;
-      font-size: 1.3125rem;
-    }
-    .about {
-      max-width: 72ch;
-    }
-  }
+  /* design on */
 </style>

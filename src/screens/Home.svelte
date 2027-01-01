@@ -15,7 +15,10 @@
   import { unlock } from '../lib/audio.ts'
   import Backdrop from '../lib/Backdrop.svelte'
   import { paintBlurred } from '../lib/blur.ts'
+  import Desk from '../lib/Desk.svelte'
   import { desktop } from '../lib/device.svelte.ts'
+  import Dock from '../lib/Dock.svelte'
+  import FitTitle from '../lib/FitTitle.svelte'
   import { formatList } from '../lib/format.ts'
   import Icon from '../lib/Icon.svelte'
   import ListTile from '../lib/ListTile.svelte'
@@ -23,6 +26,7 @@
   import { settingsLine } from '../lib/settings.ts'
   import SettingsPicker from '../lib/SettingsPicker.svelte'
   import Sheet from '../lib/Sheet.svelte'
+  import Shelf from '../lib/Shelf.svelte'
   import { topicOf } from '../lib/topics.ts'
   import * as store from '../lib/store.ts'
 
@@ -273,7 +277,7 @@
   <section>
     <h2>Playlists</h2>
     <AddList onadd={add} />
-    <ul class="shelf">
+    <Shelf>
       {#each all as l (l.id)}
         <ListTile
           list={l}
@@ -285,7 +289,7 @@
       {#if featuredState === 'loading' && !all.length}
         {#each { length: 6 } as _}<li class="ghost"></li>{/each}
       {/if}
-    </ul>
+    </Shelf>
     {#if featuredState === 'failed'}
       <p class="note">As playlists prontas não carregaram. <button class="link" onclick={loadFeatured}>Tentar de novo</button></p>
     {/if}
@@ -316,8 +320,7 @@
     <button class="btn" disabled={code.trim().length !== 4 || !!busy}>{busy === 'code' ? 'Abrindo…' : 'Entrar'}</button>
   </form>
 {/snippet}
-{#snippet dock()}
-  <div class="dock">
+{#snippet begin()}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     {#if removed}
       <p class="sum" role="status">Playlist tirada. <button class="link" onclick={undo}>Desfazer</button></p>
@@ -345,39 +348,33 @@
         {/if}
       </div>
     {/if}
-  </div>
 {/snippet}
 
 {#if desktop.current}
-  <div class="desk">
-    <main>
-      <div class="top">
-        <h1>Cuebit</h1>
-        <p>Escolha o tema e descubra pelas pistas.</p>
-        {@render joinForm()}
+  <Desk label="Sua partida" foot={begin}>
+    <div class="top">
+      <h1>Cuebit</h1>
+      <p>Escolha o tema e descubra pelas pistas.</p>
+      {@render joinForm()}
+    </div>
+    {@render comeBackTo()}
+    <ModePicker value={settings.mode} onpick={(mode) => set({ mode })} />
+    {#if !quiz}{@render playlists()}{/if}
+    {#snippet side()}
+      <div class="now">
+        {@render art()}
+        <FitTitle tag="h2" text={MODES[settings.mode].name} max={0.8} />
+        {#if quiz}<p class="sum">{categoryOf(settings.mode)}, sem playlist</p>{:else}{@render chosenLists()}{/if}
       </div>
-      {@render comeBackTo()}
-      <ModePicker value={settings.mode} onpick={(mode) => set({ mode })} />
-      {#if !quiz}{@render playlists()}{/if}
-    </main>
-    <aside aria-label="Sua partida">
-      <div class="setup">
-        <div class="now">
-          {@render art()}
-          <h2>{MODES[settings.mode].name}</h2>
-          {#if quiz}<p class="sum">{categoryOf(settings.mode)} · Sem playlist</p>{:else}{@render chosenLists()}{/if}
-        </div>
-        <SettingsPicker value={settings} onset={set} />
-      </div>
-      {@render dock()}
-    </aside>
-  </div>
+      <SettingsPicker value={settings} onset={set} />
+    {/snippet}
+  </Desk>
 {:else}
   <div class="home">
     <header>
       {@render art()}
       <div class="intro">
-        <h1>Cuebit</h1>
+        <FitTitle text="Cuebit" />
         <p>Escolha o tema e adivinhe pelas pistas. Sozinho ou com a galera.</p>
       </div>
       {@render joinForm()}
@@ -392,18 +389,26 @@
       </button>
       <Sheet bind:open={adjusting} title="Ajustes"><SettingsPicker value={settings} onset={set} /></Sheet>
     </main>
-    {@render dock()}
+    <Dock>{@render begin()}</Dock>
   </div>
 {/if}
 
 <style>
+  .home {
+    --dock-pad: var(--pad);
+    display: flex;
+    flex-direction: column;
+    min-height: 100svh;
+    padding-inline: max(0px, 50vw - 22.5rem);
+    overflow-x: clip;
+  }
   header {
     position: relative;
     display: flex;
     flex-direction: column;
     justify-content: flex-end;
-    min-height: clamp(150px, 26svh, 260px);
-    padding: max(28px, env(safe-area-inset-top)) var(--pad) 8px;
+    min-height: clamp(9.5rem, 26svh, 16rem);
+    padding: max(var(--space-5), env(safe-area-inset-top)) var(--pad) var(--space-2);
   }
   .poster {
     width: 100%;
@@ -413,8 +418,8 @@
   }
   .covers {
     position: absolute;
-    inset: 0;
-    z-index: -1;
+    inset: 0 calc(50% - 50vw);
+    z-index: var(--z-under);
     overflow: hidden;
     mask-image: linear-gradient(#000 45%, transparent);
   }
@@ -440,7 +445,7 @@
     content: '';
     position: absolute;
     inset: 0;
-    background: linear-gradient(transparent 20%, rgb(16 14 20 / 0.62) 78%);
+    background: linear-gradient(var(--well), var(--scrim) 65%);
   }
   @keyframes focus-frame {
     from {
@@ -466,66 +471,55 @@
       opacity: 0;
     }
   }
-  h1 {
-    margin-left: -0.05em;
-    font-size: clamp(2.75rem, 14vw, 4.5rem);
-    font-weight: 880;
-    font-stretch: 108%;
-    line-height: 0.95;
-    letter-spacing: -0.04em;
+  .intro {
+    container-type: inline-size;
+    text-shadow: var(--shadow-text);
   }
   .intro p {
     max-width: 36ch;
-    margin-top: 10px;
-    font-size: 1.0625rem;
+    margin-top: var(--space-2);
+    line-height: 1.35;
     text-wrap: pretty;
   }
   main {
     display: grid;
-    gap: 28px;
-    padding: 12px var(--pad) 48px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-5);
+    padding: var(--space-3) var(--pad) var(--space-6);
   }
-  main h2 {
-    margin-bottom: 14px;
-  }
-  main > :global(section) {
-    min-width: 0;
+  h2 {
+    margin-bottom: var(--space-3);
   }
   .back {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 10px;
-    padding: 14px 10px 14px 20px;
-    border-radius: 24px;
-    background: rgb(0 0 0 / 0.34);
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-2) var(--space-3) var(--space-4);
+    border-radius: var(--r-l);
+    background: var(--well);
   }
   .back p {
-    flex: 1 1 180px;
+    flex: 1 1 11rem;
   }
   .back b {
     display: block;
-    font-weight: 700;
-  }
-  .shelf {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(136px, 29vw), 1fr));
-    gap: 20px 14px;
-    margin-top: 22px;
+    font-weight: var(--w-bold);
   }
   .ghost {
     aspect-ratio: 0.8;
-    border-radius: 12px;
-    background: var(--fill);
+    border-radius: var(--r-s);
+    background: var(--lift);
   }
   .note,
   details {
-    margin-top: 20px;
+    margin-top: var(--space-4);
     color: var(--soft);
   }
   .link {
-    color: #fff;
-    font-weight: 650;
+    min-height: var(--touch);
+    color: var(--text);
+    font-weight: var(--w-strong);
     text-decoration: underline;
     text-underline-offset: 0.2em;
   }
@@ -533,106 +527,66 @@
     cursor: pointer;
   }
   details ul {
-    margin-top: 10px;
-    max-height: 240px;
+    max-height: 15rem;
+    margin-top: var(--space-2);
     overflow: auto;
-    font-size: 0.9375rem;
+    font-size: var(--type-support);
   }
   details li {
-    padding: 4px 0;
-    color: #fff;
+    padding: var(--space-1) 0;
+    color: var(--text);
   }
   details li span {
     color: var(--soft);
   }
-  .desk .code {
-    max-width: 260px;
-  }
   .home .code {
-    margin-top: 20px;
-  }
-  .code input::placeholder {
-    letter-spacing: 0;
-    text-transform: none;
-    font-weight: 500;
-  }
-  /* Phones: two lines that slide sideways, so the whole shelf costs one glance and not five screens. */
-  .home .shelf {
-    grid-template-columns: none;
-    grid-template-rows: auto auto;
-    grid-auto-flow: column;
-    grid-auto-columns: min(31vw, 150px);
-    gap: 16px 12px;
-    margin: 18px calc(var(--pad) * -1) 0;
-    padding: 5px var(--pad);
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    scroll-padding-inline: var(--pad);
-    scroll-snap-type: x proximity;
-    scrollbar-width: none;
-  }
-  .home .shelf > :global(li) {
-    scroll-snap-align: start;
+    margin-top: var(--space-4);
   }
   .code input {
-    font-weight: 750;
+    font-weight: var(--w-bold);
     letter-spacing: 0.18em;
     text-transform: uppercase;
   }
-  .dock {
-    position: sticky;
-    bottom: 0;
-    z-index: 2;
-    padding: 14px var(--pad) max(16px, env(safe-area-inset-bottom));
-    background: rgb(16 14 20 / 0.88);
-    backdrop-filter: blur(10px) saturate(1.4);
+  .code input::placeholder {
+    font-weight: var(--w-text);
+    letter-spacing: 0;
+    text-transform: none;
   }
   .sum {
-    margin-bottom: 10px;
     overflow: hidden;
+    color: var(--soft);
+    font-size: var(--type-support);
     text-overflow: ellipsis;
     white-space: nowrap;
-    color: var(--soft);
-    font-size: 0.9375rem;
   }
   .sum b {
-    color: #fff;
-    font-weight: 650;
+    color: var(--text);
+    font-weight: var(--w-strong);
   }
   .error {
-    margin-bottom: 10px;
     color: var(--wrong);
   }
   .go {
     display: flex;
-    gap: 10px;
+    gap: var(--space-2);
   }
   .go .btn {
     flex: 1;
-    padding: 0 0.8em;
+    padding: 0 var(--space-3);
   }
 
-  /* Desktop: the library on the left, the game being set up always in sight on the right. */
-  .desk {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 400px;
-    max-width: 1760px;
-    margin: 0 auto;
-  }
-  .desk main {
-    align-content: start;
-    gap: 40px;
-    padding: 28px 48px 64px;
-  }
+  /* Desktop */
   .top {
     display: flex;
     align-items: center;
-    gap: 20px;
+    gap: var(--space-5);
   }
-  .top h1 {
-    margin: 0;
-    font-size: 2.25rem;
+  h1 {
+    font-size: var(--type-gain);
+    font-weight: var(--w-black);
+    font-stretch: 108%;
     line-height: 1;
+    letter-spacing: -0.04em;
   }
   .top p {
     flex: 1;
@@ -641,53 +595,21 @@
   }
   .top .code {
     flex: none;
-    width: 220px;
-  }
-  .desk .shelf {
-    grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
-    gap: 24px 18px;
-  }
-  .desk aside {
-    position: sticky;
-    top: 0;
-    display: flex;
-    flex-direction: column;
-    height: 100svh;
-    background: rgb(16 14 20 / 0.5);
-  }
-  .setup {
-    flex: 1;
-    min-height: 0;
-    padding: 0 28px 28px;
-    overflow-y: auto;
-    scrollbar-width: thin;
-  }
-  .setup > :global(section) {
-    margin-top: 24px;
+    width: 14rem;
   }
   .now {
+    container-type: inline-size;
     position: relative;
     z-index: 0;
     display: flex;
     flex-direction: column;
     justify-content: flex-end;
-    height: clamp(180px, 32svh, 320px);
-    margin: 0 -28px;
-    padding: 0 28px;
-  }
-  .now h2 {
-    font-size: 1.875rem;
-    font-weight: 800;
+    gap: var(--space-2);
+    height: clamp(11rem, 32svh, 20rem);
+    margin: 0 calc(var(--inset) * -1) var(--space-5);
+    padding: 0 var(--inset);
   }
   .now .sum {
-    margin: 6px 0 0;
-    color: #fff;
-  }
-  .desk .dock {
-    position: static;
-    padding: 16px 28px 24px;
-    background: none;
-    backdrop-filter: none;
-    border-top: 1px solid var(--line);
+    color: var(--text);
   }
 </style>

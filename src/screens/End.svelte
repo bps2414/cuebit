@@ -3,7 +3,12 @@
   import { MODES } from '../../shared/modes.ts'
   import { coverUrl, songCount, songLink, type Snapshot } from '../../shared/types.ts'
   import { awards } from '../lib/awards.ts'
+  import Badge from '../lib/Badge.svelte'
+  import Board from '../lib/Board.svelte'
+  import ChatButton from '../lib/ChatButton.svelte'
   import Countdown from '../lib/Countdown.svelte'
+  import { desktop } from '../lib/device.svelte.ts'
+  import Dock from '../lib/Dock.svelte'
   import FitTitle from '../lib/FitTitle.svelte'
   import { formatNum } from '../lib/format.ts'
   import type { Game } from '../lib/game.svelte.ts'
@@ -22,7 +27,8 @@
   const me = $derived(snap.players.find((p) => p.n === snap.me)!)
   const { ranking, tie } = $derived(standings(snap))
   const honours = $derived(awards(snap))
-  const nameOf = (n: number) => (n === snap.me ? 'Você' : (snap.players.find((p) => p.n === n)?.name ?? 'Alguém'))
+  const realName = (n: number) => snap.players.find((p) => p.n === n)?.name ?? 'Alguém'
+  const nameOf = (n: number) => (n === snap.me ? 'Você' : realName(n))
   const title = $derived(
     snap.solo ? formatNum(me.score) : mode.rule === 'coop' ? `Vocês fizeram ${formatNum(me.score)}` : tie ? 'Empate' : ranking[0]!.n === snap.me ? 'Você venceu' : `${ranking[0]!.name} venceu`,
   )
@@ -75,6 +81,29 @@
   const call = (p: { n: number; name: string }) => (p.n === snap.me ? 'Você' : p.name)
 </script>
 
+{#snippet onward()}
+  {#if onback}<p>A sala já voltou pro lobby. Leia com calma, a próxima só começa com você.</p>
+  {:else if !snap.solo}<Countdown {game} {snap} text="Volta pra sala" />{/if}
+  <div class="go">
+    {#if !snap.solo && !desktop.current}<ChatButton {game} />{/if}
+    <button class="btn" onclick={() => go('/')}>Início</button>
+    {#if onback}
+      <button class="btn main" onclick={onback}>Voltar pra sala</button>
+    {:else}
+      <button
+        class="btn main"
+        disabled={busy || early}
+        onclick={() => {
+          unlock()
+          busy = true
+          game.act({ t: 'again' })
+        }}>{busy ? 'Preparando…' : snap.solo ? 'Jogar de novo' : 'Revanche'}</button
+      >
+    {/if}
+    {#if !snap.solo && desktop.current}<button class="btn" onclick={() => game.setChatOpen(!game.chatOpen)}><Icon name="chat" size={20} />Chat <Badge count={game.chatUnread} /></button>{/if}
+  </div>
+{/snippet}
+
 <div class="end">
   <div class="result">
   <header>
@@ -86,24 +115,7 @@
         {:else if record}Seu recorde é {formatNum(record)}.{/if}
       {:else}{mode.name}, {count}{/if}
     </p>
-    <div class="go">
-      {#if onback}
-        <button class="btn main" onclick={onback}>Voltar pra sala</button>
-      {:else}
-        <button
-          class="btn main"
-          disabled={busy || early}
-          onclick={() => {
-            unlock()
-            busy = true
-            game.act({ t: 'again' })
-          }}>{busy ? 'Preparando…' : snap.solo ? 'Jogar de novo' : 'Revanche'}</button
-        >
-      {/if}
-      <button class="btn" onclick={() => go('/')}>Início</button>
-    </div>
-    {#if onback}<p class="back">A sala já voltou pro lobby. Leia com calma, a próxima só começa com você.</p>
-    {:else if !snap.solo}<div class="back"><Countdown {game} {snap} text="Volta pra sala" /></div>{/if}
+    {#if desktop.current}<div class="onward">{@render onward()}</div>{/if}
     {#if !onback && suggested}
       <button class="suggest" disabled={busy || early} onclick={tryMode}>
         {snap.solo ? 'Experimentar' : 'Sugerir na sala'} <b>{MODES[suggested].name}</b> <Icon name="next" size={16} />
@@ -113,19 +125,7 @@
     {#if !snap.solo}
       <section>
         <h2>Placar</h2>
-        <ol class="ranking">
-          {#each ranking as p (p.n)}
-            <li>
-              <Who n={p.n} name={p.name} />
-              <span class="name">{call(p)}</span>
-              <span class="num soft">
-                {#if mode.rule === 'lives'}{p.outAt === -1 ? 'chegou depois' : p.outAt === null ? 'sobreviveu' : `caiu na música ${p.outAt + 1}`}
-                {:else}{p.hits} {p.hits === 1 ? 'acerto' : 'acertos'}{/if}
-              </span>
-              <strong class="num">{formatNum(p.score)}</strong>
-            </li>
-          {/each}
-        </ol>
+        <Board {snap} />
       </section>
     {/if}
 
@@ -134,7 +134,7 @@
         <h2>Destaques</h2>
         <ul class="honours">
           {#each honours as h (h.title)}
-            <li><Who n={h.n} name={nameOf(h.n)} /><span><b>{h.title}</b>{nameOf(h.n)} {h.text}</span></li>
+            <li><Who n={h.n} name={realName(h.n)} /><span><b>{h.title}</b><small>{nameOf(h.n)} {h.text}</small></span></li>
           {/each}
         </ul>
       </section>
@@ -147,10 +147,10 @@
           {#each taste as t}
             <li class="num">
               <b>{t.hits} de {t.total}</b>
-              {call(t.who)} nas músicas {t.of.n === snap.me ? 'da sua playlist' : `da playlist de ${t.of.name}`}
+              <span>{call(t.who)} nas músicas {t.of.n === snap.me ? 'da sua playlist' : `da playlist de ${t.of.name}`}</span>
             </li>
           {/each}
-          {#if shared}<li class="num"><b>{shared}</b> {shared === 1 ? 'música estava' : 'músicas estavam'} na playlist de mais de uma pessoa</li>{/if}
+          {#if shared}<li class="num"><b>{shared}</b><span>{shared === 1 ? 'música estava' : 'músicas estavam'} na playlist de mais de uma pessoa</span></li>{/if}
         </ul>
       </section>
     {/if}
@@ -166,13 +166,13 @@
               <small>{i + 1}. {r.prompt}</small>
               <b>{r.answer}</b>
               {#if r.explanation}<p>{r.explanation}</p>{/if}
-              <span class={{ hit: r.results[snap.me]?.hit }}>+{formatNum(r.results[snap.me]?.points ?? 0)} pts</span>
+              <span class={{ hit: r.results[snap.me]?.hit }}>+{formatNum(r.results[snap.me]?.points ?? 0)}</span>
             </li>
           {/each}
         </ol>
       {:else}
-      <h2>As músicas</h2>
-      <ol class="songs">
+        <h2>As músicas</h2>
+        <ol class="songs">
         {#each history as h, i (i)}
           <li>
             <a href={songLink(h.song.vid)} target="_blank" rel="noreferrer">
@@ -194,104 +194,122 @@
       {/if}
     </section>
   </main>
+  {#if !desktop.current}<Dock>{@render onward()}</Dock>{/if}
 </div>
 
 <style>
-  header .back { margin: 20px 0 0; max-width: 420px; color: var(--soft); font-size: var(--type-support) }
-  .suggest { margin-top: 16px; min-height: 44px }
-  .suggest b { text-decoration: underline; text-underline-offset: 4px }
-  .questions li { display: grid; gap: 5px; padding: 16px 0; border-bottom: 1px solid var(--line) }
-  .questions b { font-size: 1.125rem }
-  .questions small, .questions p { color: var(--soft) }
-  .hit { color: var(--right) }
   .end {
-    max-width: 1120px;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+    max-width: 45rem;
+    min-height: 100svh;
     margin: 0 auto;
-    padding: max(36px, 7svh) var(--pad) 96px;
+    padding: max(var(--space-6), 7svh) var(--pad) 0;
+    overflow-x: clip;
   }
-  .end,
   .result {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     align-content: start;
-    gap: 48px;
-  }
-  .result {
-    min-width: 0;
+    gap: var(--space-6);
   }
   header {
     container-type: inline-size;
   }
-  header p {
-    margin: 14px 0 24px;
-    font-size: 1.1875rem;
+  header > p {
+    margin-top: var(--space-3);
+    font-size: var(--type-lead);
+    line-height: 1.3;
   }
   .go {
     display: flex;
-    gap: 10px;
+    align-items: center;
+    gap: var(--space-2);
   }
-  @media (max-width: 1023px) {
-    .go .main {
-      flex: 1;
-    }
-    .suggest {
-      min-height: 48px;
-    }
+  .go .btn {
+    padding: 0 var(--space-4);
   }
-  section {
-    min-width: 0;
+  .go .main {
+    flex: 1;
+  }
+  .suggest {
+    min-height: 3rem;
+    margin-top: var(--space-2);
+  }
+  .suggest b {
+    font-weight: var(--w-bold);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
   }
   h2 {
-    margin-bottom: 10px;
+    margin-bottom: var(--space-2);
   }
-  .honours li { display: flex; align-items: center; gap: 14px; padding: 9px 0; line-height: 1.35 }
-  .honours b { display: block; font-weight: 750 }
-  .ranking li {
+  small {
+    display: block;
+    color: var(--soft);
+    font-size: var(--type-support);
+    line-height: 1.3;
+  }
+  b {
+    font-weight: var(--w-bold);
+  }
+  .honours li {
     display: flex;
     align-items: center;
-    gap: 14px;
-    padding: 12px 0;
-    border-bottom: 1px solid var(--line);
-    font-size: 1.125rem;
+    gap: var(--space-3);
+    padding: var(--space-2) 0;
+    line-height: 1.3;
   }
-  .ranking li:first-child {
-    font-size: 1.625rem;
-    font-weight: 780;
-    letter-spacing: -0.02em;
-  }
-  .name {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .soft {
-    color: var(--soft);
-    font-size: 1rem;
-    font-weight: 450;
-    letter-spacing: 0;
+  .honours b {
+    display: block;
   }
   .taste li {
-    padding: 8px 0;
-    font-size: 1.0625rem;
+    display: grid;
+    grid-template-columns: 4.4em minmax(0, 1fr);
+    padding: var(--space-2) 0;
   }
-  .taste b {
-    display: inline-block;
-    min-width: 4.4em;
-    font-weight: 800;
+  .questions li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: var(--space-1) var(--space-3);
+    padding: var(--space-3) 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .questions small,
+  .questions p {
+    grid-column: 1 / -1;
+  }
+  .questions b {
+    font-size: var(--type-lead);
+    line-height: 1.2;
+  }
+  .questions p {
+    color: var(--soft);
+  }
+  .questions span {
+    color: var(--wrong);
+    font-weight: var(--w-strong);
+  }
+  .questions .hit,
+  .marks > .ok {
+    color: var(--right);
   }
   .songs li {
     display: flex;
     align-items: center;
-    gap: 14px;
-    padding: 9px 0;
+    gap: var(--space-3);
+    padding: var(--space-2) 0;
     contain: layout style;
   }
   .songs a {
     display: flex;
     flex: 1;
     align-items: center;
-    gap: 14px;
+    gap: var(--space-3);
     min-width: 0;
+    line-height: 1.25;
     text-decoration: none;
   }
   .songs a:hover b {
@@ -299,69 +317,63 @@
   }
   .songs img {
     flex: none;
-    border-radius: 8px;
-  }
-  .songs b,
-  .songs small {
-    display: block;
-    line-height: 1.25;
-    overflow-wrap: anywhere;
+    width: 3.5rem;
+    height: 3.5rem;
+    border-radius: var(--r-s);
   }
   .songs b {
-    font-weight: 680;
-  }
-  .songs small {
-    color: var(--soft);
-    font-size: 0.9375rem;
+    display: block;
+    overflow-wrap: anywhere;
   }
   .marks {
     display: flex;
     flex: none;
     flex-wrap: wrap;
     justify-content: flex-end;
-    gap: 4px 12px;
+    gap: var(--space-1) var(--space-3);
     max-width: 40%;
   }
   .marks > span {
     display: inline-flex;
     align-items: center;
-    gap: 3px;
+    gap: var(--space-1);
     color: var(--wrong);
-  }
-  .marks > .ok {
-    color: var(--right);
   }
   .marks i {
     font-style: normal;
-    font-weight: 700;
+    font-weight: var(--w-bold);
   }
   /* Desktop: the result stays put while the songs scroll. */
   @media (min-width: 1024px) {
     .end {
-      grid-template-columns: minmax(360px, 5fr) minmax(0, 7fr);
-      gap: 72px;
-      max-width: 1440px;
-      padding: 0 56px;
+      display: grid;
+      grid-template-columns: minmax(22.5rem, 5fr) minmax(0, 7fr);
+      gap: 4.5rem;
+      max-width: 90rem;
+      padding: 0 var(--pad);
+      overflow: visible;
     }
     .result {
       position: sticky;
       top: 0;
       align-content: safe center;
-      max-height: 100svh;
-      min-height: 100svh;
-      padding: 40px 0;
+      height: 100svh;
+      padding: var(--space-6) 0;
       overflow-y: auto;
       scrollbar-width: none;
     }
+    .onward {
+      display: grid;
+      gap: var(--space-4);
+      margin-top: var(--space-5);
+    }
+    .go .main {
+      order: -1;
+      flex: none;
+      padding: 0 var(--space-5);
+    }
     main {
-      padding: 56px 0;
-    }
-    .songs img {
-      width: 64px;
-      height: 64px;
-    }
-    .songs b {
-      font-size: 1.125rem;
+      padding: var(--space-6) 0;
     }
   }
 </style>
